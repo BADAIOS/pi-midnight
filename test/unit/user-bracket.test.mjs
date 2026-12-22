@@ -101,22 +101,35 @@ for (const [name, theme] of [
         const body = rows.slice(1, -1);
         const arm = armLength(width - 2);
         const expectedArm = bracketArmColors(color, fadeTo, arm);
-        const [top, bottom] = [body[0], body.at(-1)];
-        for (const { row, ch } of [
-          { row: top, ch: "▔" },
-          { row: bottom, ch: "▁" },
-        ]) {
-          assert.equal(row[1].ch, " ", "the arm's row starts with the spine");
-          assert.deepEqual(row[1].bg, color);
+        const [top, topPad, bottom] = [body[0], body[1], body.at(-1)];
+        // The top arm uses only ▁ across the corner and arm cells (never ▔, which drops below the cell top in Menlo
+        // and macOS Terminal.app), followed by a blank spine row that matches the visual breathing room above the text.
+        assert.equal(top[1].ch, "▁", "the top arm's corner uses ▁ in the spine color with no spine background");
+        assert.deepEqual(top[1].fg, color);
+        assert.equal(String(top[1].bg), String(bgRgb(theme)), "the top arm corner sits on the message background");
+        assert.equal(topPad[1].ch, " ", "a blank spine row sits between the top arm and the message");
+        assert.deepEqual(topPad[1].bg, color);
+        assert.equal(
+          topPad
+            .slice(2)
+            .map((c) => c.ch)
+            .join("")
+            .trim(),
+          "",
+          "the top pad row holds no characters after the spine",
+        );
+        assert.equal(bottom[1].ch, " ", "the bottom arm's row starts with the spine");
+        assert.deepEqual(bottom[1].bg, color);
+        for (const row of [top, bottom]) {
           const drawn = row.slice(2, 2 + arm);
           assert.ok(
-            drawn.every((c, i) => c.ch === ch && String(c.fg) === String(expectedArm[i])),
-            `the ${ch} arm is ${arm} cells fading from the spine color to the message background`,
+            drawn.every((c, i) => c.ch === "▁" && String(c.fg) === String(expectedArm[i])),
+            `the ▁ arm is ${arm} cells fading from the spine color to the message background`,
           );
-          assert.notEqual(row[2 + arm].ch, ch, "the arm is exactly its length");
+          assert.notEqual(row[2 + arm].ch, "▁", "the arm is exactly its length");
         }
         const words = [];
-        for (const row of body.slice(1, -1)) {
+        for (const row of body.slice(2, -1)) {
           assert.equal(row[1].ch, " ", "every row of the message starts with the spine");
           assert.deepEqual(row[1].bg, color, "the spine is a space with the bracket's background");
           const text = row
@@ -163,10 +176,10 @@ function besideTheBand(theme) {
   const rows = draw(theme, "one line", 40, RED).slice(1, -1);
   const page = theme.appearance === "light" ? [255, 255, 255] : [0, 0, 0];
   const of = (cell) => cell.bg ?? page;
-  const [top, message, bottom] = [rows[0], rows[1], rows.at(-1)];
+  const [top, message, bottom] = [rows[0], rows[2], rows.at(-1)];
   return {
     message: [of(message[0]), of(message[2])],
-    arms: [of(top[0]), of(top[2]), of(bottom[0]), of(bottom[2])],
+    arms: [of(top[0]), of(top[1]), of(top[2]), of(bottom[0]), of(bottom[2])],
   };
 }
 
@@ -303,7 +316,10 @@ test("the arms fade smoothly from the spine color to black on dark themes and wh
       const expected = bracketArmColors(spine, target, 16);
       for (const row of [rows[0], rows.at(-1)]) {
         const armCells = row.slice(2, 2 + expected.length);
-        assert.ok(armCells.every((c) => /[▔▁]/.test(c.ch)));
+        assert.ok(
+          armCells.every((c) => c.ch === "▁"),
+          `${name}: arms use ▁ and never ▔`,
+        );
         assert.deepEqual(
           armCells.map((c) => c.fg),
           expected,
@@ -345,7 +361,7 @@ for (const [name, theme] of [
     test(`${name}, ${width} columns: the example inside the bracket is Pi's own drawing, heading, list, and code colors`, () => {
       assert.deepEqual(bracketDifferences(EXAMPLE, width, { theme, label: AMBER, hyperlinks: true }), []);
       const rows = draw(theme, EXAMPLE, width)
-        .slice(2, -2)
+        .slice(3, -2)
         .map((row) =>
           row
             .slice(3)
@@ -357,7 +373,7 @@ for (const [name, theme] of [
       assert.deepEqual(rows.slice(2, 4), ["- run the tests", "- fix the first failure"], "Pi's bullets");
       assert.equal(rows[6], "  const answer = 42; // the one", "the code, indented as Pi indents it");
       // Pi colors the code by its language: the keyword in another color than the name after it.
-      const code = draw(theme, EXAMPLE, width)[2 + 6];
+      const code = draw(theme, EXAMPLE, width)[3 + 6];
       const at = (word) =>
         code.slice(3).findIndex(
           (_, i, all) =>
@@ -464,7 +480,9 @@ test("a long message costs about what Pi's own drawing of it costs", () => {
 test("under 20 columns the bracket keeps its shape: arms of 6 cells while they fit, and the words wrapped to the width left", () => {
   const rows = draw(midnight, "one two three", 12).slice(1, -1);
   const color = bracketRgb(AMBER, midnight);
-  for (const row of rows) assert.deepEqual(row[1].bg, color);
+  assert.equal(rows[0][1].ch, "▁");
+  assert.deepEqual(rows[0][1].fg, color);
+  for (const row of rows.slice(1)) assert.deepEqual(row[1].bg, color);
   assert.deepEqual(
     rows.map((row) =>
       row
@@ -473,7 +491,7 @@ test("under 20 columns the bracket keeps its shape: arms of 6 cells while they f
         .join("")
         .trimEnd(),
     ),
-    ["▔▔▔▔▔▔", " one two", " three", "▁▁▁▁▁▁"],
+    ["▁▁▁▁▁▁", "", " one two", " three", "▁▁▁▁▁▁"],
   );
 });
 
@@ -531,7 +549,11 @@ test("the bracket takes the status line's label color: the default, your color, 
   };
   const topArmColors = () => {
     const out = transformer("Hello", { messageType: "user", availableWidth: 80 });
-    return [...out.matchAll(/38;2;(\d+);(\d+);(\d+)m▔/g)].map((m) => [Number(m[1]), Number(m[2]), Number(m[3])]);
+    const firstLine = out.split("\n")[0];
+    assert.doesNotMatch(out, /▔/, "the user-message bracket never uses U+2594");
+    return [...firstLine.matchAll(/38;2;(\d+);(\d+);(\d+)m▁/g)]
+      .slice(1)
+      .map((m) => [Number(m[1]), Number(m[2]), Number(m[3])]);
   };
   try {
     look(/** @type {any} */ (pi));

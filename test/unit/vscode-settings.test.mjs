@@ -74,6 +74,53 @@ test(`the tabTitle group sets terminal.integrated.tabs.title to \${sequence} wit
   assert.equal(vs.restore(applied.text, applied.previous).text, before);
 });
 
+test("the glyphs group detects only disabled gpuAcceleration or customGlyphs and restores previous values byte for byte", () => {
+  assert.deepEqual(vs.groupKeys("glyphs"), ["terminal.integrated.gpuAcceleration", "terminal.integrated.customGlyphs"]);
+  assert.deepEqual(vs.GLYPH_SETTINGS, {
+    "terminal.integrated.gpuAcceleration": "auto",
+    "terminal.integrated.customGlyphs": true,
+  });
+  assert.equal(vs.groupOf("terminal.integrated.gpuAcceleration"), "glyphs");
+  assert.equal(vs.groupOf("terminal.integrated.customGlyphs"), "glyphs");
+
+  // Default, absent, "auto", "on", and true are already satisfied — nothing differs and applyGroup changes nothing.
+  for (const okText of [
+    FIXTURE,
+    `{\n  "terminal.integrated.gpuAcceleration": "auto",\n  "terminal.integrated.customGlyphs": true\n}\n`,
+    `{\n  "terminal.integrated.gpuAcceleration": "on"\n}\n`,
+  ]) {
+    assert.deepEqual(vs.differing(okText, "glyphs"), []);
+    const noop = vs.applyGroup(okText, "glyphs");
+    assert.equal(noop.text, okText);
+    assert.deepEqual(noop.previous, {});
+  }
+
+  // Only gpuAcceleration: "off" triggers that key and leaves customGlyphs untouched.
+  const gpuOff = `{\n  "editor.fontSize": 13,\n  "terminal.integrated.gpuAcceleration": "off"\n}\n`;
+  assert.deepEqual(vs.differing(gpuOff, "glyphs"), ["terminal.integrated.gpuAcceleration"]);
+  const fixedGpu = vs.applyGroup(gpuOff, "glyphs");
+  assert.equal(vs.parseSettings(fixedGpu.text)["terminal.integrated.gpuAcceleration"], "auto");
+  assert.equal("terminal.integrated.customGlyphs" in vs.parseSettings(fixedGpu.text), false);
+  assert.equal(vs.restore(fixedGpu.text, fixedGpu.previous).text, gpuOff);
+
+  // User edit to "on" after setup is preserved on restore.
+  const edited = fixedGpu.text.replace('"auto"', '"on"');
+  const kept = vs.restore(edited, fixedGpu.previous);
+  assert.deepEqual(kept.kept, ["terminal.integrated.gpuAcceleration"]);
+  assert.equal(vs.parseSettings(kept.text)["terminal.integrated.gpuAcceleration"], "on");
+
+  // Both disabled keys are detected, fixed, and restored together.
+  const bothOff = `{\n  "terminal.integrated.gpuAcceleration": "off",\n  "terminal.integrated.customGlyphs": false\n}\n`;
+  assert.deepEqual(vs.differing(bothOff, "glyphs"), [
+    "terminal.integrated.gpuAcceleration",
+    "terminal.integrated.customGlyphs",
+  ]);
+  const fixedBoth = vs.applyGroup(bothOff, "glyphs");
+  assert.equal(vs.parseSettings(fixedBoth.text)["terminal.integrated.gpuAcceleration"], "auto");
+  assert.equal(vs.parseSettings(fixedBoth.text)["terminal.integrated.customGlyphs"], true);
+  assert.equal(vs.restore(fixedBoth.text, fixedBoth.previous).text, bothOff);
+});
+
 test("tabTitle restores an earlier value byte for byte and keeps a later user edit", () => {
   const before = `{\n  "terminal.integrated.tabs.title": "\${process}"\n}\n`;
   const applied = vs.applyGroup(before, "tabTitle");

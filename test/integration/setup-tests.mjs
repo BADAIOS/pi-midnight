@@ -997,6 +997,51 @@ test("tabTitle prompt shows the current value and defaults to no on Enter", () =
   }
 });
 
+test("glyphs prompt shows disabled gpuAcceleration, defaults to no on Enter, and applies on yes", () => {
+  const f = freshEnv();
+  try {
+    const gpuOff = vscodeBefore.replace(
+      '"editor.fontSize": 13,',
+      '"editor.fontSize": 13,\n  "terminal.integrated.gpuAcceleration": "off",',
+    );
+    writeFileSync(f.vs, gpuOff);
+    writeFileSync(join(f.agentDir, "pi-midnight.json"), JSON.stringify({ label: { text: "WORK" } }));
+    writeFileSync(
+      f.record,
+      JSON.stringify({
+        usageRefreshDeclined: true,
+        vscodeTargets: { [f.vs]: { previous: {}, declined: ["colors", "font", "window", "tabTitle"] } },
+      }),
+    );
+    const declinedOut = stripVTControlCharacters(atTerminal(f));
+    assert.ok(
+      declinedOut.includes(`Current disabled settings in ${f.vs}: terminal.integrated.gpuAcceleration: "off".`),
+      declinedOut,
+    );
+    assert.ok(
+      declinedOut.includes(
+        `Change your VS Code settings so the terminal draws seamless brackets and box lines? This edits ${f.vs}. (y/N, Enter for no):`,
+      ),
+      declinedOut,
+    );
+    assert.equal(readFileSync(f.vs, "utf8"), gpuOff, "pressing Enter declines and leaves gpuAcceleration off");
+    assert.ok(JSON.parse(readFileSync(f.record, "utf8")).vscodeTargets[f.vs].declined.includes("glyphs"));
+
+    // Answering yes on --reconfigure switches gpuAcceleration to "auto" and leaves other groups unchanged.
+    const gpuOn = gpuOff.replace('"off"', '"auto"');
+    const acceptedOut = stripVTControlCharacters(
+      atTerminal(f, ["--reconfigure"], {
+        promptReplies: { "seamless brackets and box lines": "y" },
+        expectedVS: gpuOn,
+      }),
+    );
+    assert.match(acceptedOut, /Changed 1 VS Code setting for the terminal box drawing/, acceptedOut);
+    assert.equal(readFileSync(f.vs, "utf8"), gpuOn);
+  } finally {
+    rmSync(f.base, { recursive: true, force: true });
+  }
+});
+
 test("a note about one VS Code setting or one group reads in the singular", () => {
   const f = freshEnv();
   try {

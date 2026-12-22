@@ -14,8 +14,9 @@
 // --restore-pi-theme and uninstall put "theme" back to its earlier value, or remove it when there was none. Pi's
 // own pi install and pi remove rewrite the whole file in Pi's format; that is Pi's doing, not setup's.
 //
-// Setup also offers VS Code settings that match the theme: terminal colors, the JetBrains Mono font, window
-// colors, and the terminal tab title. It asks first, changes only those settings, and --restore-vscode or --uninstall puts back what it changed.
+// Setup also offers VS Code settings that match the theme: terminal colors, the JetBrains Mono font, terminal box
+// drawing (when GPU acceleration or custom glyphs are disabled), window colors, and the terminal tab title. It asks
+// first, changes only those settings, and --restore-vscode or --uninstall puts back what it changed.
 //
 // Every change outside this package's own settings file (pi-midnight.json, which uninstall removes) is recorded in
 // pi-midnight.install.json before it is made, so an interrupted setup can still be undone. Uninstall keeps that record, and exits nonzero, until everything in it has been put back.
@@ -320,10 +321,11 @@ function restorePiTheme() {
 // ---- VS Code terminal colors, font and window colors (recommended, never forced)
 
 // Each group's name in the answers file, and how setup names it in a sentence.
-const ANSWER_KEY = { colors: "terminalColors", font: "font", window: "window", tabTitle: "tabTitle" };
+const ANSWER_KEY = { colors: "terminalColors", font: "font", glyphs: "glyphs", window: "window", tabTitle: "tabTitle" };
 const GROUP_NAME = {
   colors: "the terminal colors",
   font: "the terminal font",
+  glyphs: "the terminal box drawing",
   window: "the window colors",
   tabTitle: "the terminal tab title",
 };
@@ -349,7 +351,7 @@ function validateVscodeAnswers(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return ["vscode must be an object"];
   const problems = [];
   for (const key of Object.keys(value))
-    if (!["terminalColors", "font", "window", "tabTitle"].includes(key))
+    if (!["terminalColors", "font", "glyphs", "window", "tabTitle"].includes(key))
       problems.push(`vscode.${key} is not a known setting`);
     else if (typeof value[key] !== "boolean") problems.push(`vscode.${key} must be true or false`);
   return problems;
@@ -358,7 +360,7 @@ function validateVscodeAnswers(value) {
 /**
  * VS Code's settings file and which recommended settings differ there, or why it could not be read.
  *
- * @returns {{ path: string, colors: string[], font: string[], window: string[], tabTitle: string[], error?: undefined } | { path: string, error: string, colors?: undefined, font?: undefined, window?: undefined, tabTitle?: undefined }}
+ * @returns {{ path: string, colors: string[], font: string[], glyphs: string[], window: string[], tabTitle: string[], error?: undefined } | { path: string, error: string, colors?: undefined, font?: undefined, glyphs?: undefined, window?: undefined, tabTitle?: undefined }}
  */
 function vscodeStatus(theme = DEFAULT_THEME, targets = {}, accent = DEFAULT_LABEL_COLOR) {
   if (!vs) return { path: "", error: DEPENDENCY_MISSING };
@@ -369,6 +371,7 @@ function vscodeStatus(theme = DEFAULT_THEME, targets = {}, accent = DEFAULT_LABE
       path,
       colors: vs.differing(text, "colors", theme, targets[path], accent),
       font: vs.differing(text, "font"),
+      glyphs: vs.differing(text, "glyphs"),
       window: vs.differing(text, "window", theme, targets[path], accent),
       tabTitle: vs.differing(text, "tabTitle"),
     };
@@ -488,7 +491,7 @@ function vscodeQuestions(record, answers, theme = DEFAULT_THEME, accent = DEFAUL
   return vs.GROUPS.filter((group) => asks(group, status, saved, answers));
 }
 
-const COUNT_WORDS = ["no", "one", "two", "three", "four"];
+const COUNT_WORDS = ["no", "one", "two", "three", "four", "five"];
 const questionCount = (n, about) => `${COUNT_WORDS[n] ?? n} ${n === 1 ? "question" : "questions"} about ${about}`;
 
 // The explanation and question for one group. Each says it edits VS Code's settings, which ones, and how to undo.
@@ -532,6 +535,22 @@ async function askGroup(group, status, already, theme, accent = DEFAULT_LABEL_CO
     return askYes(
       `Change your VS Code settings so the terminal uses ${FONT_NAME}? This edits ${status.path}. (Y/n, Enter for yes): `,
     );
+  }
+  if (group === "glyphs") {
+    if (n === 0) {
+      say(setupMessages.glyphsMatch);
+      undo();
+      return askYes(message("keepGlyphs", { path: status.path }), true);
+    }
+    const { GLYPH_SETTINGS, parseSettings, readSettingsText } = vscodeHelpers();
+    const settings = parseSettings(readSettingsText(status.path));
+    const current = status.glyphs.map((key) => `${key}: ${JSON.stringify(settings[key])}`).join(", ");
+    const changes = status.glyphs.map((key) => `${key} to ${JSON.stringify(GLYPH_SETTINGS[key])}`).join(", ");
+    say(setupMessages.glyphsExplain);
+    say(message("glyphsCurrent", { path: status.path, current }));
+    say(message("glyphsChanges", { count: settingsCount(n), changes }));
+    undo();
+    return askYes(message("glyphsQuestion", { path: status.path }), false);
   }
   if (group === "tabTitle") {
     const { parseSettings, readSettingsText } = vscodeHelpers();
@@ -577,8 +596,8 @@ async function vscodeStep(record, answers, theme = DEFAULT_THEME, accent = DEFAU
       // so uninstall leaves the user's matching colors alone.
       return switching(group) && appliedKeys(saved, group).length ? true : null;
     }
-    // The window colors and tab title are asked about only in a terminal; without one they stay as they are.
-    if (!interactive) return group === "window" || group === "tabTitle" ? null : undefined;
+    // The window colors, terminal box drawing, and tab title are asked about only in a terminal; without one they stay as they are.
+    if (!interactive) return group === "window" || group === "tabTitle" || group === "glyphs" ? null : undefined;
     return askGroup(group, status, appliedKeys(saved, group).length, theme, accent);
   };
   const choices = {};

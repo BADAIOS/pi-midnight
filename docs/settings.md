@@ -46,7 +46,7 @@ For a white terminal without changing the editor, use:
 {
   "theme": "Zenith",
   "label": { "text": "WORK", "color": "#8E5000" },
-  "vscode": { "terminalColors": true, "font": false, "window": false, "tabTitle": false }
+  "vscode": { "terminalColors": true, "font": false, "glyphs": false, "window": false, "tabTitle": false }
 }
 ```
 
@@ -87,7 +87,7 @@ To select the theme, setup sets one key, `theme`, in Pi's `settings.json` in the
 
 ## VS Code settings
 
-Setup offers four independent choices for either theme. You can match just the terminal or the whole window. Each question names the VS Code settings file. Setup preserves comments and unrelated settings.
+Setup offers four independent choices for either theme, plus a fifth when VS Code has terminal GPU acceleration or custom glyphs turned off. You can match just the terminal or the whole window. Each question names the VS Code settings file. Setup preserves comments and unrelated settings.
 
 Run `script/setup --reconfigure` to switch palettes. If you switch themes without accepting the new colors, setup restores the previous values for that group. Changing the theme inside Pi alone does not edit VS Code.
 
@@ -97,6 +97,7 @@ Setup asks about settings that differ. With `--reconfigure`, it also revisits se
 |---|---|---|
 | Terminal colors | A black terminal for `Midnight` or a white one for `Zenith`, with matching text, 16 shell colors, and cursor and selection colors from `label.color`. Setup sets `terminal.integrated.minimumContrastRatio` to `1` so VS Code leaves those colors alone. | Yes |
 | Terminal font | `terminal.integrated.fontFamily`, to JetBrains Mono. Setup asks macOS whether it can use the font. If the font is missing, setup installs it with `brew install --cask font-jetbrains-mono` only when Homebrew confirms the font package is absent. If the files exist but macOS cannot use the font, setup and `--check` point to Font Book. Setup does not install a second copy. | Yes |
+| Terminal box drawing | Offered only when `terminal.integrated.gpuAcceleration` is `"off"` or `terminal.integrated.customGlyphs` is `false` (answers key `vscode.glyphs`). Sets whichever is disabled to `"auto"` or `true` so VS Code draws seamless user-message brackets and box lines itself. | No |
 | Window colors | `Midnight` uses black surfaces and dark gray borders. `Zenith` selects VS Code's built-in `Light Modern` theme for syntax and controls, with a white editor and light gray side bar and tabs. Both take their accents from `label.color` (amber by default, adjusted for readability in `Zenith`). | No |
 | Terminal tab title | `terminal.integrated.tabs.title`, to `"${sequence}"`, so VS Code shows the session name in its terminal side panel. Setup shows the current value before asking. | No |
 
