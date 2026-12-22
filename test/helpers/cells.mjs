@@ -146,8 +146,10 @@ export function drawBoth(message, width, { theme, label, hyperlinks = getCapabil
 /**
  * Where the bracket's drawing of `message` differs from Pi's own. Each row inside the bracket must show, from the
  * cell after the gap, the cells of the matching row of Pi's own drawing at the inner width, cell for cell in text and
- * style. The cells allowed to differ: Pi's margin, the spine, and the gap before each row; the arms' two rows; and
- * the cells after the message's width. Every row starts with the spine, and no row is wider than the terminal.
+ * style. The cells allowed to differ: Pi's margin, the spine, and the gap before each row; the top arm row, the blank
+ * spine row above the message, and the bottom arm row; and the cells after the message's width. The top arm starts
+ * with a `▁` corner in the spine color with no spine background, every later row starts with the spine, and no row is
+ * wider than the terminal.
  * @param {string} message
  * @param {number} width the terminal's width
  * @param {{ theme: any, label: readonly number[], hyperlinks?: boolean }} how

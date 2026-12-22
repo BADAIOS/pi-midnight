@@ -14,8 +14,9 @@
 // --restore-pi-theme and uninstall put "theme" back to its earlier value, or remove it when there was none. Pi's
 // own pi install and pi remove rewrite the whole file in Pi's format; that is Pi's doing, not setup's.
 //
-// Setup also offers VS Code settings that match the theme: terminal colors, the JetBrains Mono font, window
-// colors, and the terminal tab title. It asks first, changes only those settings, and --restore-vscode or --uninstall puts back what it changed.
+// Setup also offers VS Code settings that match the theme: terminal colors, the JetBrains Mono font, terminal box
+// drawing (when GPU acceleration or custom glyphs are disabled), window colors, and the terminal tab title. It asks
+// first, changes only those settings, and --restore-vscode or --uninstall puts back what it changed.
 //
 // Every change outside this package's own settings file (pi-midnight.json, which uninstall removes) is recorded in
 // pi-midnight.install.json before it is made, so an interrupted setup can still be undone. Uninstall keeps that record, and exits nonzero, until everything in it has been put back.
