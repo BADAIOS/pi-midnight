@@ -133,7 +133,22 @@ test("the required fields are checked", () => {
   assert.equal(problems(packageDir({ files: [] }))[0], "package.json needs a files allowlist");
   const elsewhere = packageDir({ repository: { type: "git", url: "git+https://github.com/example/other.git" } });
   assert.deepEqual(problems(elsewhere), [
+    "package.json repository.url must match git+https://github.com/<owner>/pi-example.git",
+  ]);
+  assert.deepEqual(problems(elsewhere, "--release"), [
     "package.json repository.url must be git+https://github.com/example/pi-example.git",
+  ]);
+  const fork = packageDir();
+  execFileSync("git", ["remote", "set-url", "origin", "https://github.com/contributor/pi-example.git"], { cwd: fork });
+  assert.deepEqual(problems(fork), [], "a contributor fork passes without --release");
+  assert.deepEqual(problems(fork, "--release"), [
+    "package.json repository.url must be git+https://github.com/contributor/pi-example.git",
+  ]);
+  const noOrigin = packageDir();
+  execFileSync("git", ["remote", "remove", "origin"], { cwd: noOrigin });
+  assert.deepEqual(problems(noOrigin), [], "a checkout without origin passes without --release");
+  assert.deepEqual(problems(noOrigin, "--release"), [
+    "--release needs a GitHub origin remote to confirm the repository URL and visibility",
   ]);
   const renamed = packageDir({ name: "pi-other" });
   writeFileSync(join(renamed, "repo.json"), JSON.stringify({ name: "pi-example", version: "1.0.0", license: "MIT" }));

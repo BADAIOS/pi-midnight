@@ -82,17 +82,27 @@ for (const kind of RESOURCES) {
 }
 if (named === 0) problems.push(`package.json pi must name at least one resource path (${RESOURCES.join(", ")})`);
 
-const origin = execFileSync("git", ["remote", "get-url", "origin"], { encoding: "utf8" }).trim();
-const owner = origin.match(/github\.com[:/]([^/]+)\//)?.[1];
-const url = `git+https://github.com/${owner}/${pkg.name}.git`;
-if (pkg.repository?.url !== url) problems.push(`package.json repository.url must be ${url}`);
-if (release && pkg.private !== undefined) problems.push("package.json private must be removed before a release");
-if (release) {
-  const gh = spawnSync("gh", ["api", `repos/${owner}/${pkg.name}`, "--jq", ".private"], { encoding: "utf8" });
-  if (gh.error) problems.push("--release needs the GitHub CLI (gh) to confirm the repository is public; install gh");
-  else if (gh.status !== 0) problems.push(`gh could not read ${owner}/${pkg.name}: ${gh.stderr.trim()}`);
-  else if (gh.stdout.trim() !== "false")
-    problems.push(`${owner}/${pkg.name} is not public; only a public repository publishes`);
+const escapedName = String(pkg.name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const repoUrlPattern = new RegExp(`^git\\+https://github\\.com/[^/]+/${escapedName}\\.git$`);
+if (!release) {
+  if (typeof pkg.repository?.url !== "string" || !repoUrlPattern.test(pkg.repository.url)) {
+    problems.push(`package.json repository.url must match git+https://github.com/<owner>/${pkg.name}.git`);
+  }
+} else {
+  if (pkg.private !== undefined) problems.push("package.json private must be removed before a release");
+  const origin = spawnSync("git", ["remote", "get-url", "origin"], { encoding: "utf8" });
+  const owner = origin.status === 0 ? origin.stdout.trim().match(/github\.com[:/]([^/]+)\//)?.[1] : undefined;
+  if (!owner) {
+    problems.push("--release needs a GitHub origin remote to confirm the repository URL and visibility");
+  } else {
+    const url = `git+https://github.com/${owner}/${pkg.name}.git`;
+    if (pkg.repository?.url !== url) problems.push(`package.json repository.url must be ${url}`);
+    const gh = spawnSync("gh", ["api", `repos/${owner}/${pkg.name}`, "--jq", ".private"], { encoding: "utf8" });
+    if (gh.error) problems.push("--release needs the GitHub CLI (gh) to confirm the repository is public; install gh");
+    else if (gh.status !== 0) problems.push(`gh could not read ${owner}/${pkg.name}: ${gh.stderr.trim()}`);
+    else if (gh.stdout.trim() !== "false")
+      problems.push(`${owner}/${pkg.name} is not public; only a public repository publishes`);
+  }
 }
 for (const name of HOST) {
   if (pkg.dependencies?.[name]) problems.push(`${name} belongs in peerDependencies, not dependencies`);
