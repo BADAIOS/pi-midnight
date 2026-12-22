@@ -13,18 +13,27 @@ import { tempDir } from "../helpers/temp-dir.mjs";
 const root = join(import.meta.dirname, "..", "..");
 const run = promisify(execFile);
 
-// Makes a zombie that cannot fail to be one. A keeper process forks a child that exits at once. The keeper waits for
-// that exit with WNOWAIT, which leaves the child uncollected, prints both pids, closes its output, and then sleeps
-// without ever collecting the child. The first process exits once it has passed the pids on.
+// Makes a zombie that cannot fail to be one. A keeper process installs a non-ignoring SIGCHLD handler with a wakeup
+// pipe (works on Python 3.9+ on macOS and Linux, unlike os.waitid which macOS Python gained only in 3.13), forks a
+// child that exits at once, waits for SIGCHLD without reaping the child so it stays a zombie, prints both pids,
+// closes its output, and sleeps without ever collecting the child. The first process exits once it has passed the
+// pids on.
 const ZOMBIE_FIXTURE = `
-import os, sys, time
+import os, signal, time
 read, write = os.pipe()
 if os.fork() == 0:
     os.close(read)
+    sig_r, sig_w = os.pipe()
+    os.set_blocking(sig_w, False)
+    signal.signal(signal.SIGCHLD, lambda *_: None)
+    signal.set_wakeup_fd(sig_w)
     child = os.fork()
     if child == 0:
         os._exit(0)
-    os.waitid(os.P_PID, child, os.WEXITED | os.WNOWAIT)
+    os.read(sig_r, 1)
+    signal.set_wakeup_fd(-1)
+    os.close(sig_r)
+    os.close(sig_w)
     os.write(write, f"{os.getpid()} {child}".encode())
     os.close(write)
     devnull = os.open(os.devnull, os.O_RDWR)
@@ -40,7 +49,7 @@ test("a process counts as exited once it has ended, whether or not its parent ha
   const made = spawnSync("python3", ["-c", ZOMBIE_FIXTURE], { encoding: "utf8" });
   assert.equal(made.status, 0, made.stderr);
   const [keeper, zombie] = made.stdout.trim().split(" ").map(Number);
-  assert.ok(keeper > 0 && zombie > 0, made.stdout);
+  assert.ok(keeper > 0 && zombie > 0, `${made.stdout}${made.stderr}`);
   try {
     let signalled = true;
     try {
