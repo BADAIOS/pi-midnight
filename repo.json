@@ -90,6 +90,24 @@
       "use": "tests only: checks format and lint (script/check)"
     },
     {
+      "name": "publint",
+      "min": "0.3.25",
+      "origin": "third-party",
+      "use": "tests only: checks package.json and packed files for npm publishing (script/check-package.mjs)"
+    },
+    {
+      "name": "jq",
+      "min": "1.6",
+      "origin": "third-party",
+      "use": "tests only: runs the publish-workflow shell guard tests (test/unit/publish-workflow.test.mjs). Those tests are skipped when jq is missing"
+    },
+    {
+      "name": "gh",
+      "min": "2.0",
+      "origin": "third-party",
+      "use": "tests only: confirms the repository is public when running script/check-package.mjs --release"
+    },
+    {
       "name": "shfmt",
       "min": "3.14.1",
       "origin": "third-party",
