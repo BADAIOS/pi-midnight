@@ -1,0 +1,130 @@
+#!/bin/sh
+# Static checks, run by script/test beside the tests, stopping at the first problem:
+#   format and lint   Biome for the JavaScript and TypeScript, shfmt and ShellCheck for the shell scripts,
+#                     and Ruff for the Python files
+#   types             TypeScript against the installed Pi's types, and mypy, strict, for the Python files.
+#                     TypeScript is fully strict for extensions/*.ts (tsconfig.json). For lib/ and script/
+#                     (tsconfig.mjs.json), it is strict except for untyped parameters. The tests
+#                     (tsconfig.test.json) are checked the same way, without null checks.
+#   document tables   the README and docs tables compared with the code, through the unit test runtime
+#   security          Semgrep for the code, Bandit for the Python files, gitleaks for secrets in the
+#                     working tree, and osv-scanner for known vulnerabilities in dependencies
+# Biome and TypeScript are pinned dev dependencies. Ruff, mypy, and Bandit run pinned through uv. A missing
+# system checker (shfmt, shellcheck, uv, gitleaks, semgrep, or osv-scanner) is reported as skipped, never
+# passed over silently. With CHECK_REQUIRE_ALL=1, as in CI, a missing checker fails the check.
+# The type check finds Pi in the global npm folder (npm root -g), or in the folder that PI_TEST_PACKAGE_DIR
+# names.
+# Semgrep downloads its rules and scans while the checkers before it run. Its output and its result are reported
+# in its place in the order above. When an earlier checker fails, the script waits for Semgrep to end before it
+# exits, so it leaves nothing running.
+set -e
+cd "$(dirname "$0")/.."
+
+tmp="$(mktemp -d)"
+semgrep_job=""
+finish() {
+  if [ -n "$semgrep_job" ]; then wait "$semgrep_job" 2>/dev/null || true; fi
+  rm -rf "$tmp"
+}
+trap finish EXIT
+script/check-semgrep >"$tmp/semgrep.log" 2>&1 &
+semgrep_job=$!
+
+# Succeeds when the checker is installed. Otherwise it reports the checker as skipped, or fails under
+# CHECK_REQUIRE_ALL=1.
+have() {
+  command -v "$1" >/dev/null 2>&1 && return 0
+  if [ "${CHECK_REQUIRE_ALL:-}" = 1 ]; then
+    echo "check: $1 is not installed, and CHECK_REQUIRE_ALL=1 requires every checker" >&2
+    exit 1
+  fi
+  echo "check: skipped: $1 not installed"
+  return 1
+}
+
+shell_scripts="script/setup script/test script/test-workers script/check script/check-semgrep script/marks-digest script/temp-left"
+# The only Python file is the real-terminal test helper.
+python_files="test/visual/pty-run.py"
+
+echo "check: format and lint"
+node_modules/.bin/biome ci --error-on-warnings
+# shellcheck disable=SC2086 # the list of scripts is split on purpose
+if have shfmt; then shfmt -d -i 2 -ci $shell_scripts; fi
+# shellcheck disable=SC2086
+if have shellcheck; then shellcheck $shell_scripts; fi
+if have uv; then
+  # shellcheck disable=SC2086 # the list splits into file names on purpose
+  uvx ruff@0.17.2 format --check --quiet $python_files
+  # shellcheck disable=SC2086
+  uvx ruff@0.17.2 check --quiet $python_files
+fi
+
+echo "check: types"
+pi="${PI_TEST_PACKAGE_DIR:-$(npm root -g)/@earendil-works/pi-coding-agent}"
+if [ ! -f "$pi/dist/index.d.ts" ]; then
+  echo "check: the type check needs Pi installed; no Pi found at $pi" >&2
+  exit 1
+fi
+if ! pi_tui="$(node -e '
+  const { createRequire } = require("node:module");
+  const { existsSync, readFileSync } = require("node:fs");
+  const { dirname, resolve } = require("node:path");
+  const req = createRequire(resolve(process.argv[1], "package.json"));
+  let pkgPath;
+  try {
+    pkgPath = req.resolve("@earendil-works/pi-tui/package.json");
+  } catch {
+    console.error("check: the type check needs @earendil-works/pi-tui installed with Pi at " + process.argv[1]);
+    process.exit(1);
+  }
+  const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+  const typesPath = resolve(dirname(pkgPath), typeof pkg.types === "string" ? pkg.types : "dist/index.d.ts");
+  if (!existsSync(typesPath)) {
+    console.error("check: no @earendil-works/pi-tui type declarations found at " + typesPath);
+    process.exit(1);
+  }
+  process.stdout.write(typesPath);
+' "$pi")"; then
+  exit 1
+fi
+# Pi is an optional peer dependency, so its types come from the installed Pi through absolute paths.
+for config in tsconfig.json tsconfig.mjs.json tsconfig.test.json; do
+  cat >"$tmp/$config" <<JSON
+{
+  "extends": "$PWD/$config",
+  "compilerOptions": {
+    "paths": {
+      "@earendil-works/pi-coding-agent": ["$pi/dist/index.d.ts"],
+      "@earendil-works/pi-tui": ["$pi_tui"]
+    },
+    "typeRoots": ["$PWD/node_modules/@types"]
+  }
+}
+JSON
+  node_modules/.bin/tsc -p "$tmp/$config"
+done
+# shellcheck disable=SC2086
+if have uv; then uvx --from mypy==2.4.0 mypy --strict --no-error-summary $python_files; fi
+
+echo "check: document tables"
+node --import=./test/helpers/test-runtime.mjs --test test/unit/document-tables.mjs
+
+echo "check: secrets"
+if have gitleaks; then gitleaks dir . --no-banner --redact --log-level warn; fi
+
+echo "check: code security"
+semgrep_status=0
+wait "$semgrep_job" || semgrep_status=$?
+semgrep_job=""
+cat "$tmp/semgrep.log"
+[ "$semgrep_status" = 0 ] || exit "$semgrep_status"
+# shellcheck disable=SC2086
+if have uv; then uvx bandit@1.9.4 --quiet $python_files; fi
+
+echo "check: dependency vulnerabilities"
+if have osv-scanner; then
+  if ! report="$(osv-scanner scan source --lockfile package-lock.json 2>&1)"; then
+    echo "$report" >&2
+    exit 1
+  fi
+fi

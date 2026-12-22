@@ -1,0 +1,10 @@
+{
+  // The plain JavaScript modules, strict in every respect but one. They carry JSDoc types only where they help, so an
+  // untyped parameter is allowed (noImplicitAny is off). Every other strict check applies. The test modules are
+  // checked by tsconfig.test.json, and the TypeScript test fixture by tsconfig.json.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "checkJs": true, "noImplicitAny": false },
+  "include": ["lib/**/*.mjs", "script/**/*.mjs"],
+  // The standard pool is checked in its source repository and copied byte for byte.
+  "exclude": ["script/test-pool.mjs"]
+}

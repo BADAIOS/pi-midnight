@@ -1,0 +1,100 @@
+#!/bin/sh
+# Run the static checker and unit tests. --installed also runs setup and real-terminal tests.
+# Select one file or group with --only. The shared Node pool schedules one file per worker.
+set -eu
+
+repo_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$repo_root"
+
+# script/test sets the run root and the paths the pool removes. Refuse them from the
+# caller, so no argument can make the pool delete a folder this script did not create.
+for arg in "$@"; do
+  case "$arg" in
+    --own | --own=* | --run-root | --run-root=*)
+      printf '%s: %s is set by script/test and cannot be passed to it\n' "$0" "${arg%%=*}" >&2
+      exit 2
+      ;;
+  esac
+done
+
+# Detect inherited SIGHUP ignore (for example under nohup) before setting setup traps.
+if (
+  exec >/dev/null 2>&1
+  sh -c 'kill -HUP $$'
+  s=$?; exit "$s"
+); then
+  export TEST_POOL_HUP_IGNORED=1
+fi
+
+run_root=$(mktemp -d "${TMPDIR:-/tmp}/test-run.XXXXXX")
+setup_pids=""
+
+cleanup_setup() {
+  for pid in $setup_pids; do
+    kill -TERM "$pid" 2>/dev/null || true
+  done
+  for pid in $setup_pids; do
+    wait "$pid" 2>/dev/null || true
+  done
+  rm -rf "$run_root"
+}
+
+on_setup_stop() {
+  code=$1
+  trap - INT TERM HUP EXIT
+  cleanup_setup
+  exit "$code"
+}
+
+# A setup step that fails under set -e exits through this trap, so the run folder goes too.
+trap cleanup_setup EXIT
+trap 'on_setup_stop 130' INT
+trap 'on_setup_stop 143' TERM
+if [ "${TEST_POOL_HUP_IGNORED:-}" != "1" ]; then
+  trap 'on_setup_stop 129' HUP
+fi
+
+mkdir "$run_root/cache"
+export MIDNIGHT_TEST_CACHE="$run_root/cache"
+export MIDNIGHT_TEST_JOBS="$run_root/jobs"
+export NODE_COMPILE_CACHE="$run_root/cache/node-compile-cache" JITI_FS_CACHE=false
+export COLORTERM=truecolor
+export UV_CACHE_DIR="${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/pi-midnight/test-uv}"
+# The dependencies are installed again when one is missing, or when package-lock.json changed after the last
+# install (npm writes node_modules/.package-lock.json at each install).
+if ! { [ -d node_modules/@xterm/headless ] && [ -d node_modules/jsonc-parser ] && [ -d node_modules/typescript ] && [ -d node_modules/@biomejs/biome ] && [ -d node_modules/@types/node ] &&
+  [ -f node_modules/.package-lock.json ] && [ -z "$(find package-lock.json -newer node_modules/.package-lock.json)" ]; }; then
+  TMPDIR="$run_root/cache" npm ci --ignore-scripts --no-audit --no-fund --silent &
+  setup_pids=$!
+  wait "$setup_pids"
+  setup_pids=""
+fi
+
+# Resolve the shared Pi library once rather than invoking npm in each unit job.
+export PI_TEST_PACKAGE_DIR="${PI_TEST_PACKAGE_DIR:-$(npm root -g)/@earendil-works/pi-coding-agent}"
+export MIDNIGHT_TEST_NODE_OPTIONS="${NODE_OPTIONS-}"
+for arg in "$@"; do
+  shift
+  if [ "$arg" = --installed ]; then
+    missing=""
+    for program in pi python3 git; do
+      command -v "$program" >/dev/null 2>&1 || missing="$missing $program"
+    done
+    if [ -n "$missing" ]; then
+      echo "test: skipped: the installed-program tests, because these are not installed:$missing"
+      continue
+    fi
+  fi
+  set -- "$@" "$arg"
+done
+
+# Verify the pool interpreter exists before exec (bash 3.2 with an EXIT trap turns a
+# failed exec into exit 0).
+if ! command -v node >/dev/null 2>&1; then
+  printf '%s: interpreter not found: node\n' "$0" >&2
+  exit 127
+fi
+
+# Forward --only and --results-fd unchanged. Clear setup traps immediately before exec.
+trap - INT TERM HUP EXIT
+exec node "$repo_root/script/test-pool.mjs" --run-root "$run_root" --own "$run_root" "$@"

@@ -1,0 +1,240 @@
+{
+  "schema": "badaios.repo.v1",
+  "name": "pi-midnight",
+  "description": "Gives Pi dark and light themes, a status line with model and usage details, expandable tool cards, and animated marks.",
+  "version": "1.0.0",
+  "visibility": "public",
+  "license": "MIT",
+  "badaios_settings": "none",
+  "needs": [
+    {
+      "name": "@earendil-works/pi-coding-agent",
+      "min": "1.5.0",
+      "origin": "third-party",
+      "use": "the Pi platform that loads the extensions and theme"
+    },
+    {
+      "name": "@earendil-works/pi-tui",
+      "min": "1.5.0",
+      "origin": "third-party",
+      "use": "Pi's terminal UI library, which ships with Pi: text width and truncation"
+    },
+    {
+      "name": "node",
+      "min": "20",
+      "origin": "third-party",
+      "use": "runs script/setup. The tests need 22.19 or later"
+    },
+    {
+      "name": "npm",
+      "origin": "third-party",
+      "use": "installs setup's dependencies in a fresh checkout and packs the distribution for tests"
+    },
+    {
+      "name": "git",
+      "origin": "third-party",
+      "use": "optional: the branch and change markers in the status line (git status --porcelain=2)",
+      "min": "2.11"
+    },
+    {
+      "name": "@openai/codex",
+      "min": "0.167.0",
+      "origin": "third-party",
+      "use": "optional: the Codex command-line program. pi-midnight starts `codex app-server`, from the first executable `codex` on PATH, to read ChatGPT usage figures. Checked against codex-cli 0.167.0. Without it, Pi's OpenAI Codex sign-in provides both chat and usage figures"
+    },
+    {
+      "name": "jsonc-parser",
+      "min": "3.3.1",
+      "origin": "third-party",
+      "use": "script/setup: changes VS Code's settings file without losing its comments"
+    },
+    {
+      "name": "brew",
+      "origin": "third-party",
+      "use": "optional: installs JetBrains Mono on macOS if you choose it during setup"
+    },
+    {
+      "name": "font-jetbrains-mono",
+      "origin": "third-party",
+      "use": "optional: the recommended terminal font. Setup offers to install it with Homebrew",
+      "min": "2.304"
+    },
+    {
+      "name": "python3",
+      "origin": "third-party",
+      "use": "tests only: runs Pi in a pseudo-terminal",
+      "min": "3.9"
+    },
+    {
+      "name": "@xterm/headless",
+      "min": "5.5.0",
+      "origin": "third-party",
+      "use": "tests only: reads the screen Pi draws"
+    },
+    {
+      "name": "typescript",
+      "min": "7.0.2",
+      "origin": "third-party",
+      "use": "tests only: type-checks the code against Pi's types (script/check)"
+    },
+    {
+      "name": "@types/node",
+      "min": "22.20.5",
+      "origin": "third-party",
+      "use": "tests only: Node's types for the type check"
+    },
+    {
+      "name": "@biomejs/biome",
+      "min": "2.6.3",
+      "origin": "third-party",
+      "use": "tests only: checks format and lint (script/check)"
+    },
+    {
+      "name": "shfmt",
+      "min": "3.14.1",
+      "origin": "third-party",
+      "use": "tests only: checks the shell scripts' format (script/check). The check is skipped with a note when it is missing"
+    },
+    {
+      "name": "shellcheck",
+      "min": "0.11.0",
+      "origin": "third-party",
+      "use": "tests only: checks the shell scripts (script/check). The check is skipped with a note when it is missing"
+    },
+    {
+      "name": "gitleaks",
+      "min": "8.30.1",
+      "origin": "third-party",
+      "use": "tests only: scans the working tree for secrets (script/check). The check is skipped with a note when it is missing"
+    },
+    {
+      "name": "curl",
+      "min": "7.0",
+      "origin": "third-party",
+      "use": "tests only: checks that Semgrep's rule packs can be downloaded before Semgrep runs"
+    },
+    {
+      "name": "semgrep",
+      "min": "1.184.0",
+      "origin": "third-party",
+      "use": "tests only: scans the code for security problems (script/check). The check is skipped with a note when it is missing"
+    },
+    {
+      "name": "osv-scanner",
+      "min": "2.7.0",
+      "origin": "third-party",
+      "use": "tests only: checks dependencies for known vulnerabilities (script/check). The check is skipped with a note when it is missing"
+    },
+    {
+      "name": "uv",
+      "min": "0.13.7",
+      "origin": "third-party",
+      "use": "tests only: runs the pinned Ruff, mypy, and Bandit on the Python files (script/check). The check is skipped with a note when it is missing"
+    },
+    {
+      "name": "marked",
+      "min": "any",
+      "origin": "third-party",
+      "use": "tests only: loaded from Pi's own installation, which ships it, so the tests render Markdown with the version Pi uses"
+    }
+  ],
+  "commands": [
+    {
+      "name": "pi-midnight-usage",
+      "does": "Take one ChatGPT usage reading from the Codex program and write the ChatGPT usage file for programs outside Pi",
+      "options": [
+        "--write",
+        "--json",
+        "--help"
+      ]
+    }
+  ],
+  "pi_tools": [],
+  "slash_commands": [],
+  "preferences": [
+    {
+      "key": "theme",
+      "question": "Which color theme should Pi use? Midnight (dark) or Zenith (light)",
+      "default": "Midnight"
+    },
+    {
+      "key": "label.text",
+      "question": "What label should start the status line? Set it with --reconfigure, --answers, or pi-midnight.json.",
+      "default": "the login name, exactly as the system reports it"
+    },
+    {
+      "key": "label.color",
+      "question": "Which color should the label be? Set it with --reconfigure, --answers, or pi-midnight.json.",
+      "default": "#FFB347"
+    },
+    {
+      "key": "folders",
+      "question": "A label and color for a folder and every folder below it. Set in pi-midnight.json; setup does not ask",
+      "default": []
+    },
+    {
+      "key": "keepStatusColors",
+      "question": "Extension status keys that keep their own text colors. Set in pi-midnight.json; setup does not ask",
+      "default": []
+    },
+    {
+      "key": "keepToolDisplays",
+      "question": "Which tools keep their own display instead of a card? Set in pi-midnight.json; setup does not ask",
+      "default": []
+    },
+    {
+      "key": "vscode.terminalColors",
+      "question": "Change your VS Code settings so the terminal colors match?",
+      "default": "asked, with yes recommended. Nothing changes without a yes"
+    },
+    {
+      "key": "vscode.font",
+      "question": "Change your VS Code settings so the terminal uses JetBrains Mono?",
+      "default": "asked, with yes recommended. Nothing changes without a yes"
+    },
+    {
+      "key": "vscode.window",
+      "question": "Change your VS Code settings so the window matches Midnight or Zenith?",
+      "default": "asked only in a terminal, with no recommended. Nothing changes without a yes"
+    },
+    {
+      "key": "vscode.tabTitle",
+      "question": "Change your VS Code settings so terminal tabs show the session name?",
+      "default": "asked only in a terminal, with no recommended. Nothing changes without a yes"
+    },
+    {
+      "key": "activityColors",
+      "question": "Label colors for other packages' own cards, keyed by package name. Set in pi-midnight.json; setup does not ask",
+      "default": {}
+    },
+    {
+      "key": "localProviders",
+      "question": "Providers forced to show as local (true) or not local (false) on the model line. Set in pi-midnight.json; setup does not ask",
+      "default": {}
+    },
+    {
+      "key": "codexUsageFile",
+      "question": "Where to write the ChatGPT usage file, or false for none. Set in pi-midnight.json; setup does not ask",
+      "default": "pi-midnight/openai-codex-usage.json in the state folder"
+    },
+    {
+      "key": "usageRefreshMinutes",
+      "question": "How often the scheduled refresh writes the ChatGPT usage file, in minutes, or 0 for none. Set in pi-midnight.json; setup does not ask",
+      "default": 15
+    },
+    {
+      "key": "usageRefreshJob",
+      "question": "Add a scheduled refresh of the ChatGPT usage file?",
+      "default": "asked only in a terminal with a Codex program on PATH, with yes recommended. Nothing is installed without a yes"
+    }
+  ],
+  "secrets": [],
+  "owner_steps": [],
+  "hooks": [],
+  "jobs": [
+    {
+      "name": "pi-midnight-usage-refresh",
+      "does": "Every usageRefreshMinutes minutes (15 by default), run pi-midnight-usage --write in the person's account to keep the ChatGPT usage file current while Pi is closed. Offered by script/setup only in a terminal with a Codex program on PATH, or through usageRefreshJob in an answers file, and installed only with a yes (launchd on macOS, systemd user timer on Linux). Reinstalled by script/setup when the interval changes and removed by script/setup --uninstall."
+    }
+  ]
+}

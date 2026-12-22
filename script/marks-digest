@@ -1,0 +1,28 @@
+#!/bin/sh
+# Prints the version and sha256 of each shared file other packages vendor unchanged: lib/provider-marks.mjs, the
+# company marks, lib/card-colors.mjs, the card colors, and lib/subscription-usage-reader.mjs, the subscription usage
+# reader. With --write, records each file's version and digest in
+# the .json file beside it, which a unit test checks.
+set -e
+cd "$(dirname "$0")/.."
+# The script below is JavaScript, so its ${...} and $ are JavaScript's, not the shell's.
+# shellcheck disable=SC2016
+exec node --input-type=module -e '
+import { createHash } from "node:crypto";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+for (const [name, line] of [
+  ["provider-marks", "Shared marks version"],
+  ["card-colors", "Shared card colors version"],
+  ["subscription-usage-reader", "Shared subscription usage reader, version"],
+]) {
+  const file = readFileSync(`lib/${name}.mjs`);
+  const sha256 = createHash("sha256").update(file).digest("hex");
+  const version = new RegExp(`${line} (\\d+\\.\\d+\\.\\d+)\\b`).exec(file.toString())?.[1];
+  if (!version) { console.error(`lib/${name}.mjs has no "${line}" line`); process.exit(1); }
+  console.log(`${name}.mjs ${version} ${sha256}`);
+  if (process.argv.includes("--write")) {
+    writeFileSync(`lib/${name}.json.tmp`, `${JSON.stringify({ file: `${name}.mjs`, version, sha256 }, null, 2)}\n`);
+    renameSync(`lib/${name}.json.tmp`, `lib/${name}.json`);
+  }
+}
+' -- "$@"

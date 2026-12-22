@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "includes": ["extensions/**", "lib/**", "script/**", "test/**", "!test/visual/reference", "!**/*.json"]
+  },
+  "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
+  "javascript": { "formatter": { "quoteStyle": "double" } },
+  "linter": { "enabled": true, "rules": { "preset": "recommended" } },
+  "overrides": [
+    {
+      // These files match and strip terminal escape sequences, so their patterns contain control characters.
+      "includes": [
+        "extensions/notification-cards.ts",
+        "extensions/terminal-cards.ts",
+        "lib/command-card.mjs",
+        "lib/layout.mjs",
+        "test/unit/command-card.test.mjs",
+        "test/unit/terminal-cards.test.mjs"
+      ],
+      "linter": { "rules": { "suspicious": { "noControlCharactersInRegex": "off" } } }
+    },
+    {
+      // Pi's event payloads, tool results, and session entries are untyped, so the extensions read them as any.
+      "includes": ["extensions/**/*.ts", "test/visual/fixtures/**/*.ts"],
+      "linter": { "rules": { "suspicious": { "noExplicitAny": "off" } } }
+    }
+  ]
+}

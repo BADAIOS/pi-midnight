@@ -1,0 +1,42 @@
+{
+  "schema": "test-plan.v1",
+  "jobs": [
+    {
+      "name": "check",
+      "command": [
+        "sh",
+        "-c",
+        "TMPDIR=\"$MIDNIGHT_TEST_CACHE\" exec script/check"
+      ],
+      "checker": true,
+      "cost": 25
+    },
+    {
+      "name": "visual",
+      "node-test": "test/visual/*.test.mjs",
+      "installed": true,
+      "cost": 30
+    },
+    {
+      "name": "integration",
+      "node-test": "test/integration/*.test.mjs",
+      "installed": true,
+      "cost": 8
+    },
+    {
+      "name": "unit",
+      "node-test": "test/unit/*.test.mjs",
+      "env": {
+        "NODE_OPTIONS": "--import=./test/helpers/test-runtime.mjs"
+      }
+    },
+    {
+      "name": "leftovers",
+      "command": [
+        "script/temp-left",
+        "--jobs"
+      ],
+      "finally": true
+    }
+  ]
+}

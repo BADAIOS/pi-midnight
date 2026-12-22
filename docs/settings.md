@@ -1,0 +1,105 @@
+# Settings
+
+pi-midnight keeps your choices in `pi-midnight.json` in Pi's agent folder. That folder is `~/.pi/agent` by default, or the folder that `PI_CODING_AGENT_DIR` names when it is set. Setup writes the file from your answers. You can also write or edit it yourself. After editing colors, follow the [theme update instructions](#activity-colors). For other changes, run `/reload` in Pi.
+
+## pi-midnight.json
+
+| Key | Value | Default | Setup asks |
+|---|---|---|---|
+| `theme` | The theme setup selects in Pi: `Midnight` (dark) or `Zenith` (light) | `Midnight` | Yes |
+| `label.text` | The short name that starts the status line | Your login name, as the system reports it | No (only with `--reconfigure`) |
+| `label.color` | Your accent color, such as `#FF0033`. It colors the label on the status line, headings in replies, the labels of the packages whose [activity color](for-package-authors.md#activity-colors) is `label`, the bracket beside your own messages, and optional VS Code accents | Amber `#FFB347` | No (only with `--reconfigure`) |
+| `folders` | A list of `{ "path", "text", "color" }`: a label and color for a folder and every folder below it | No folder labels | No |
+| `keepStatusColors` | Status keys for extensions whose text should keep its original colors | Other extensions' status text appears in gray. Context meters keep their own colors. | No |
+| `keepToolDisplays` | Tool names that keep their own display instead of a card | None | No |
+| `activityColors` | A map from a package's npm name to a label color for its cards, such as `#168A7A` | None | No |
+| `localProviders` | A map from a provider id to `true` or `false`. `true` treats the provider as local unless a usage snapshot or OAuth sign-in applies, and `false` turns off automatic local detection for that provider | Automatic detection for zero-cost models on a local, LAN, or tailnet server | No |
+| `codexUsageFile` | Where the [ChatGPT usage file](for-package-authors.md#chatgpt-usage-file) goes: an absolute path, a path starting with `~/`, or `false` for no file | `pi-midnight/openai-codex-usage.json` in the state folder (`$XDG_STATE_HOME` when it is an absolute path, else `~/.local/state`) | No |
+| `usageRefreshMinutes` | How often the [scheduled refresh](reference.md#the-scheduled-refresh) runs `pi-midnight-usage --write`, in whole minutes. `0` removes the job at the next setup | `15` | No |
+
+This example keeps the `task_list` tool's own display and gives cards from `example-cards` a green label:
+
+```json
+{
+  "label": { "text": "WORK", "color": "#FF0033" },
+  "folders": [{ "path": "~/projects/client-a", "text": "Client A", "color": "#3B68B8" }],
+  "keepStatusColors": ["build-status"],
+  "keepToolDisplays": ["task_list"],
+  "activityColors": { "example-cards": "#168A7A" },
+  "localProviders": { "ollama": true }
+}
+```
+
+When two folder labels apply, the deeper folder wins. A folder path can start with `~`. Folder labels use the folders of the computer where Pi runs.
+
+On first setup, choose `Midnight` or `Zenith`. The label defaults to your login name in amber. Run `script/setup --reconfigure` to choose a theme and customize the label. Press Enter to keep the suggested value.
+
+You can also edit `pi-midnight.json` or supply an answers file. Reconfiguring preserves the settings you edit only in the file. `script/setup --answers FILE` changes those settings only when your answers supply new values.
+
+## Answers file
+
+`script/setup --answers FILE` reads your choices from a JSON file without asking about the theme or label. In a terminal, it can still ask about [VS Code settings](#vs-code-settings) you omit from `vscode` and the optional usage refresh described below.
+
+For a white terminal without changing the editor, use:
+
+```json
+{
+  "theme": "Zenith",
+  "label": { "text": "WORK", "color": "#8E5000" },
+  "vscode": { "terminalColors": true, "font": false, "window": false, "tabTitle": false }
+}
+```
+
+Add `"usageRefreshJob": true` to install the [scheduled refresh](reference.md#the-scheduled-refresh) of the ChatGPT usage file, or `false` to leave it out and remove one setup installed before. Setup does not save this key in `pi-midnight.json`. If you omit it, setup can ask in a terminal when Codex and a supported scheduler are available.
+
+Without a terminal and without `--answers`, setup installs the package and selects the theme. It saves no answers and leaves VS Code alone. If no answers are saved yet, it prints the defaults the status line uses. Saved answers stay in effect.
+
+## Tool displays
+
+A tool that tells Pi it draws its own frame (`renderShell: "self"`) keeps its display with no setting. Pi's own file tools are the exception: `read`, `write`, `edit`, `grep`, `find`, and `ls` get pi-midnight's card unless `keepToolDisplays` names them. Name a tool in `keepToolDisplays` when it draws a frame without saying so.
+
+Pi's `bash` and `powershell` tools always keep their command boxes. A tool whose name only ends in one of those, such as `mcp__server__bash`, gets an ordinary card.
+
+## Activity colors
+
+Each kind of activity has its own label color: blue for file tools, orange for skills, and gray for other tools. [Activity colors](for-package-authors.md#activity-colors) lists the shared keys. Add a package name and color to `activityColors` as in the [settings example](#pi-midnightjson).
+
+If you set any `activityColors` or choose a `label.color` other than `#FFB347`, setup writes `themes/Midnight.json` and `themes/Zenith.json` in Pi's agent folder. Omit `label.color` to use each theme's own amber. Setting it to `#FFB347` has the same effect. Zenith displays that default as `#8E5000`, but entering `#8E5000` yourself selects a custom color for both themes.
+
+Pi loads one theme per name. Setup sets this package's `themes` filter in Pi's `settings.json` to `[]` so Pi loads your copies instead. Setup records the earlier filter. pi-midnight updates both copies when the themes or your colors change.
+
+| Situation | What setup does |
+|---|---|
+| `activityColors` is empty and `label.color` is absent or `#FFB347` | Removes both theme copies and restores the earlier `themes` filter, including an empty list. Other filters on the entry stay as you set them. |
+| You changed the `themes` filter yourself since | Keeps your value and says so when setup runs again, when `--check` runs, and when setup removes the theme copies. Pi may also load the package's own themes. |
+| A `Midnight.json` or `Zenith.json` that setup did not write is already in the folder | Leaves it alone and stops. |
+| `script/setup --uninstall` | Removes both theme copies. For an npm installation, setup restores the earlier filter unless you edited it. For a checkout, Pi removes the whole entry. |
+
+`script/setup --check` reports whether both theme files and the filter are in place, and prints a note when it keeps a `themes` filter you changed yourself.
+
+After you edit `label.color` or `activityColors` in `pi-midnight.json`, run `script/setup` to update both themes. Then run `/reload` in Pi.
+
+## Pi's settings file
+
+To select the theme, setup sets one key, `theme`, in Pi's `settings.json` in the agent folder, or adds the key when the file has none. Apart from the `themes` filter above, setup's own edits change nothing else in the file, including other keys and formatting inside this package's entry. Setup prints the file, the key and the value it replaced. Installing the package runs Pi's own `pi install`, which rewrites the whole file in Pi's format.
+
+`script/setup --restore-pi-theme` sets `theme` back to the value it had before setup chose `Midnight` or `Zenith`, or removes the key if the file had none. It does this only while `theme` is still `Midnight` or `Zenith`. If you have chosen another theme since, it changes nothing. The package stays installed.
+
+## VS Code settings
+
+Setup offers four independent choices for either theme. You can match just the terminal or the whole window. Each question names the VS Code settings file. Setup preserves comments and unrelated settings.
+
+Run `script/setup --reconfigure` to switch palettes. If you switch themes without accepting the new colors, setup restores the previous values for that group. Changing the theme inside Pi alone does not edit VS Code.
+
+Setup asks about settings that differ. With `--reconfigure`, it also revisits settings it changed before. If the terminal or window colors it applied still match, setup asks whether to keep them. Answer no to restore the earlier values.
+
+| Question | What changes | If you press Enter |
+|---|---|---|
+| Terminal colors | A black terminal for `Midnight` or a white one for `Zenith`, with matching text, 16 shell colors, and cursor and selection colors from `label.color`. Setup sets `terminal.integrated.minimumContrastRatio` to `1` so VS Code leaves those colors alone. | Yes |
+| Terminal font | `terminal.integrated.fontFamily`, to JetBrains Mono. Setup asks macOS whether it can use the font. If the font is missing, setup installs it with `brew install --cask font-jetbrains-mono` only when Homebrew confirms the font package is absent. If the files exist but macOS cannot use the font, setup and `--check` point to Font Book. Setup does not install a second copy. | Yes |
+| Window colors | `Midnight` uses black surfaces and dark gray borders. `Zenith` selects VS Code's built-in `Light Modern` theme for syntax and controls, with a white editor and light gray side bar and tabs. Both take their accents from `label.color` (amber by default, adjusted for readability in `Zenith`). | No |
+| Terminal tab title | `terminal.integrated.tabs.title`, to `"${sequence}"`, so VS Code shows the session name in its terminal side panel. Setup shows the current value before asking. | No |
+
+After a change, setup prints a line such as `Changed 21 VS Code settings for the terminal colors in <file>. Run script/setup --restore-vscode to put your previous VS Code settings back.` If you answer no, setup remembers. `script/setup --reconfigure` asks again, and a no there puts that group back. `script/setup --check` names every setting each group would change, or has changed.
+
+`script/setup --restore-vscode` puts every VS Code setting setup changed back to its earlier value, and removes the ones that were not there. A setting you changed yourself since keeps your value, and setup names it. Setup does not offer these settings again unless you run `script/setup --reconfigure`.

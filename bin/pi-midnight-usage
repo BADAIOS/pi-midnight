@@ -1,0 +1,38 @@
+#!/usr/bin/env node
+// pi-midnight-usage: takes one ChatGPT usage reading from the Codex program and writes the ChatGPT usage file, for
+// when no Pi session is open. docs/reference.md, "pi-midnight-usage", lists its options and exit codes.
+import { readFileSync } from "node:fs";
+import { codexUsageFilePath, refreshCodexUsageFile } from "../lib/codex-usage-file.mjs";
+import { loadSettings } from "../lib/settings.mjs";
+
+const messages = JSON.parse(readFileSync(new URL("../lib/messages.json", import.meta.url), "utf8"));
+const say = (/** @type {string} */ key, /** @type {Record<string, string>} */ fields = {}) =>
+  messages[key].replace(/\{(\w+)\}/g, (/** @type {string} */ all, /** @type {string} */ name) => fields[name] ?? all);
+const LINE = {
+  written: "usageWritten",
+  busy: "usageBusy",
+  unavailable: "usageUnavailable",
+  "no-program": "usageNoProgram",
+  off: "usageOff",
+};
+const SUCCESS = new Set(["written", "busy", "off"]);
+
+const args = process.argv.slice(2);
+if (args.includes("--help") || args.includes("-h")) {
+  process.stdout.write(`${say("usageHelp")}\n`);
+  process.exit(0);
+}
+const unknown = args.find((arg) => arg !== "--write" && arg !== "--json");
+if (unknown !== undefined) {
+  process.stderr.write(`${say("usageUnknownOption", { option: unknown })}\n`);
+  process.exit(2);
+}
+if (!args.includes("--write")) {
+  process.stderr.write(`${say("usageNeedsWrite")}\n`);
+  process.exit(2);
+}
+
+const result = await refreshCodexUsageFile({ path: codexUsageFilePath(loadSettings().settings) });
+if (args.includes("--json")) process.stdout.write(`${JSON.stringify(result)}\n`);
+else (SUCCESS.has(result.outcome) ? process.stdout : process.stderr).write(`${say(LINE[result.outcome], { path: result.path ?? "" })}\n`);
+process.exit(SUCCESS.has(result.outcome) ? 0 : 1);

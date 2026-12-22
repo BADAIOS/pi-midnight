@@ -1,0 +1,20 @@
+#!/bin/sh
+# Fails when anything is left in the tests' temporary folder, naming each thing left. script/test runs it at the end.
+#   script/temp-left DIR | --jobs
+set -e
+dir="${1:?usage: script/temp-left DIR | --jobs}"
+if [ "$dir" = --jobs ]; then
+  dir="${MIDNIGHT_TEST_JOBS:?script/test supplies the pool jobs folder}"
+  set -- "$dir"/*/tmp
+fi
+# find runs alone, so its own status decides: a folder it cannot list fails the check instead of passing as empty.
+if ! listing="$(find "$@" -mindepth 1 -maxdepth 1)"; then
+  echo "test: cannot list the tests' temporary folder $dir, so what is left in it is not known." >&2
+  exit 1
+fi
+left="$(printf '%s' "$listing" | sort)"
+[ -z "$left" ] && exit 0
+count="$(printf '%s\n' "$left" | wc -l | tr -d ' ')"
+echo "test: $count left in the tests' temporary folder; each test must remove what it makes (test/helpers/temp-dir.mjs):" >&2
+printf '%s\n' "$left" | sed "s|^$dir/|  |" >&2
+exit 1

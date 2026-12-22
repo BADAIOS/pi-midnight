@@ -1,0 +1,9 @@
+{
+  // The test modules. They pass small stand-in objects where Pi's full API types are expected, so each stand-in is
+  // marked with a JSDoc type (usually `any`) where it stands in for a Pi type. Null checks are off here, because
+  // a test asserts a value's presence before it uses it. Untyped parameters are allowed, as in tsconfig.mjs.json;
+  // every other strict check applies.
+  "extends": "./tsconfig.mjs.json",
+  "compilerOptions": { "strictNullChecks": false },
+  "include": ["test/**/*.mjs"]
+}

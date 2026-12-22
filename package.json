@@ -1,0 +1,82 @@
+{
+  "name": "pi-midnight",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Gives Pi dark and light themes, a status line with model and usage details, expandable tool cards, and animated marks.",
+  "keywords": [
+    "pi-package",
+    "pi-coding-agent",
+    "theme",
+    "terminal",
+    "status-line"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BADAIOS/pi-midnight.git"
+  },
+  "files": [
+    "bin",
+    "docs",
+    "extensions",
+    "lib",
+    "script/setup",
+    "script/setup.mjs",
+    "themes",
+    "CHANGELOG.md",
+    "LICENSE",
+    "README.md"
+  ],
+  "type": "module",
+  "bin": {
+    "pi-midnight-usage": "bin/pi-midnight-usage"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "script/test"
+  },
+  "dependencies": {
+    "jsonc-parser": "3.3.1"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    },
+    "@earendil-works/pi-tui": {
+      "optional": true
+    }
+  },
+  "overrides": {
+    "@earendil-works/pi-coding-agent@1.10.0": {
+      "minimatch": "11.0.10",
+      "semver": "7.8.6"
+    }
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.3",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-tui": "1.10.0",
+    "@types/node": "22.20.5",
+    "@xterm/headless": "5.5.0",
+    "typescript": "7.0.2"
+  },
+  "pi": {
+    "extensions": [
+      "./extensions/notification-cards.ts",
+      "./extensions/theme.ts",
+      "./extensions/terminal-cards.ts",
+      "./extensions/command-card.ts",
+      "./extensions/usage.ts"
+    ],
+    "themes": [
+      "./themes"
+    ],
+    "skills": []
+  }
+}

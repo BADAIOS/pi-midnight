@@ -1,0 +1,29 @@
+#!/bin/sh
+# script/check's code-security step for Semgrep. Semgrep's default, secrets, and command-injection rule packs are
+# downloaded first, each to a temporary file, because their license does not allow a copy in this repository. The
+# scan runs only when all three arrived. Otherwise Semgrep is reported as skipped, or fails the check under
+# CHECK_REQUIRE_ALL=1, as in CI. A missing semgrep or curl is reported the same way. The scan covers the whole
+# repository; .semgrepignore leaves out node_modules.
+set -e
+cd "$(dirname "$0")/.."
+
+skip() {
+  if [ "${CHECK_REQUIRE_ALL:-}" = 1 ]; then
+    echo "check: $1, and CHECK_REQUIRE_ALL=1 requires every checker" >&2
+    exit 1
+  fi
+  echo "check: skipped: $2"
+  exit 0
+}
+
+command -v semgrep >/dev/null 2>&1 || skip "semgrep is not installed" "semgrep not installed"
+command -v curl >/dev/null 2>&1 || skip "curl is not installed" "curl not installed"
+packs="$(mktemp -d)"
+trap 'rm -rf "$packs"' EXIT
+for pack in default secrets command-injection; do
+  if ! curl -fsSL --max-time 30 -o "$packs/$pack.yml" "https://semgrep.dev/c/p/$pack" 2>/dev/null; then
+    skip "Semgrep's rule packs could not be downloaded" "semgrep, because its rule packs could not be downloaded"
+  fi
+done
+semgrep scan --metrics=off --quiet --error \
+  --config "$packs/default.yml" --config "$packs/secrets.yml" --config "$packs/command-injection.yml" .

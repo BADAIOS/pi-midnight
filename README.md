@@ -1,0 +1,96 @@
+# pi-midnight
+
+pi-midnight replaces [Pi](https://pi.dev)'s standard footer with a model line and a status line. See your session name and Git changes at a glance. If your provider reports a usage allowance, you can see how much you have left. Both Midnight (dark) and Zenith (light) frame tool results in expandable cards.
+
+![The same Pi session in Midnight on the left and Zenith on the right, with an expanded file card and the status line below](docs/midnight-and-zenith.png)
+
+## What it needs
+
+- macOS only.
+- [Pi](https://pi.dev) 1.5.0 or later.
+- Node 20 or later and npm.
+- Git to clone the repository, or [a source archive](#install-without-cloning). Showing the branch on the status line requires Git 2.11 or later.
+
+## Install
+
+```sh
+git clone https://github.com/BADAIOS/pi-midnight.git
+cd pi-midnight
+script/setup
+```
+
+Press Enter for Midnight or choose Zenith. Your login name appears on the status line. Setup reuses an existing npm installation. Otherwise, Pi loads the package from this folder, so keep it in place.
+
+Setup asks before changing [VS Code colors, font or terminal titles](docs/settings.md#vs-code-settings). For the optional JetBrains Mono font, setup can use Homebrew. If you use Codex, setup may also offer to [refresh usage while Pi is closed](docs/reference.md#the-scheduled-refresh).
+
+### Install without cloning
+
+On GitHub, open **Releases** and download the source archive for the version you want. Extract it, run `script/setup` in that folder and keep the folder in place.
+
+## Use
+
+Start `pi` or run `/reload` in an open session. Look for your label beside the folder on the status line.
+
+Press Ctrl+O to expand or collapse all tool output. In fullscreen mode, click a card or command box to toggle just that one.
+
+### Commands and shortcuts
+
+Run setup commands from the folder you cloned or extracted. pi-midnight adds no slash commands to Pi.
+
+| Command or key | What it does |
+|---|---|
+| `script/setup` | Installs pi-midnight and selects a theme |
+| `script/setup --reconfigure` | Changes the theme, label or accent color and revisits VS Code choices |
+| `script/setup --answers FILE` | Reads [setup choices](docs/settings.md#answers-file) from a JSON file |
+| `script/setup --check` | Checks the installation and reports differences without changing anything |
+| `script/setup --restore-pi-theme` | Restores your previous Pi theme if Midnight or Zenith is still selected |
+| `script/setup --restore-vscode` | Restores the VS Code settings that setup changed |
+| `script/setup --uninstall` | Undoes setup's changes without [removing the npm package](#uninstall) |
+| `script/setup --uninstall --keep-settings` | Undoes setup's changes but keeps `pi-midnight.json` |
+| [`pi-midnight-usage --write`](docs/reference.md#pi-midnight-usage) | Saves one ChatGPT usage reading from Codex (use `bin/pi-midnight-usage --write` in a checkout) |
+| Ctrl+O | Expands or collapses tool output |
+
+To change folder labels, status colors or tool displays, edit [pi-midnight.json](docs/settings.md#pi-midnightjson), then run `/reload` in Pi. If you edit [label or card colors](docs/settings.md#activity-colors), run `script/setup` first.
+
+### Read the status and model lines
+
+In `WORK  my-project | fix-login on * main [!?^]`, `WORK` is your label, `my-project` is the folder, `fix-login` is the session and `main` is the branch. See [Git marks](docs/reference.md#git-marks) and [context and token counts](docs/reference.md#status-line).
+
+The [model line](docs/reference.md#model-line) shows the provider and how you're billed. An allowance such as `5 Hour: 60% (1 Hour, 27 Minutes)` means you have 60% left and the window resets in 1 hour and 27 minutes.
+
+For ChatGPT, run `/login openai-codex` in Pi and select a model tagged `[openai-codex]`. One sign-in covers chat and usage. If you already use `/login openai`, you can get usage figures from the signed-in Codex command-line program instead. [Check which account supplies the figures](docs/reference.md#usage-figures).
+
+### Get help
+
+For help, run `script/setup --check`. If you open an issue, include your Pi version, terminal, theme and steps to reproduce the problem. Replace private paths and text with examples.
+
+## Limits
+
+- If two packages replace Pi's status line or input box, the last one loaded wins.
+- The MCP count shows configured servers, not active connections.
+- Only [supported providers](docs/reference.md#providers-and-billing) and [packages that report usage](docs/for-package-authors.md) supply allowance figures.
+
+## Run the tests
+
+Use a Git checkout with Git on your `PATH`, Node 22.19 or later and Python 3.9 or later.
+
+```sh
+script/test               # checks and unit tests
+script/test --installed   # also tests setup and the installed Pi in a terminal
+```
+
+The [tests](docs/reference.md#tests) don't call a model or change an account.
+
+## Uninstall
+
+From the folder where you ran setup:
+
+```sh
+script/setup --uninstall
+```
+
+This unregisters a checkout, restores your previous theme and VS Code settings, preserves later edits and removes JetBrains Mono if setup installed it. Add `--keep-settings` to keep `pi-midnight.json`.
+
+If you installed via npm, run `pi remove npm:pi-midnight` after undoing setup. If you used npm alone, run only that removal command. Restart Pi.
+
+If [uninstall](docs/reference.md#uninstall) reports a change it couldn't undo, fix the cause and run it again.

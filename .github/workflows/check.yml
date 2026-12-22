@@ -1,0 +1,100 @@
+# Linux runs the checks and unit tests. macOS runs the integration tests, including font setup.
+# Maintainers run the real-terminal tests locally with script/test --installed.
+# Every action is pinned to a commit. The four downloaded programs (gitleaks, osv-scanner, ShellCheck, and shfmt)
+# are pinned to a checksum. Pi, Semgrep, and uv are pinned to a version.
+name: check
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch supersedes the previous run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CHECK_REQUIRE_ALL: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Pi
+        run: npm install --global --ignore-scripts @earendil-works/pi-coding-agent@1.5.0
+
+      - name: Install the system checkers
+        run: |
+          set -eu
+          mkdir -p "$HOME/bin"
+          cd "$RUNNER_TEMP"
+          fetch() { curl -fsSL -o "$2" "$1"; echo "$3  $2" | sha256sum --check --strict; }
+          fetch https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+            gitleaks.tar.gz 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          tar -xzf gitleaks.tar.gz gitleaks && mv gitleaks "$HOME/bin/"
+          fetch https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_linux_amd64 \
+            osv-scanner 160c6253e2922e9e0a6a9771c5c4c40a4b3c6090b34a3cdd5e80c96cc2e4218b
+          chmod +x osv-scanner && mv osv-scanner "$HOME/bin/"
+          fetch https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz \
+            shellcheck.tar.xz 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+          tar -xJf shellcheck.tar.xz && mv shellcheck-v0.11.0/shellcheck "$HOME/bin/"
+          fetch https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_linux_amd64 \
+            shfmt 76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf
+          chmod +x shfmt && mv shfmt "$HOME/bin/"
+          python -m pip install --quiet semgrep==1.184.0 uv==0.13.7
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Check and test
+        run: script/test
+
+  macos:
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Pi
+        run: npm install --global --ignore-scripts @earendil-works/pi-coding-agent@1.5.0
+
+      - name: Run the setup tests
+        run: script/test --installed --only integration
+
+  check:
+    needs: [linux, macos]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require linux, and macos unless it was skipped
+        env:
+          LINUX: ${{ needs.linux.result }}
+          MACOS: ${{ needs.macos.result }}
+        run: |
+          set -eu
+          echo "linux: $LINUX, macos: $MACOS"
+          [ "$LINUX" = success ]
+          [ "$MACOS" = success ] || [ "$MACOS" = skipped ]
