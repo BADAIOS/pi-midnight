@@ -63,7 +63,7 @@
   "refreshNotInspectable": "Setup could not inspect {path}: {detail}.",
   "glyphsExplain": "VS Code draws seamless user-message brackets and box lines only when terminal GPU acceleration is on and custom glyphs are enabled.",
   "glyphsCurrent": "Current disabled settings in {path}: {current}.",
-  "glyphsChanges": "Setup can change {count} ({changes}) so VS Code draws those lines itself. If text flickers or looks garbled afterward, run script/setup --reconfigure and answer no to undo just this group, or script/setup --restore-vscode to undo all VS Code changes setup made.",
+  "glyphsChanges": "Setup can change {count} ({changes}) so VS Code draws those lines itself. If text flickers or looks garbled afterward, run script/setup --reconfigure and answer no to undo just this group.",
   "glyphsQuestion": "Change your VS Code settings so the terminal draws seamless brackets and box lines? This edits {path}. (y/N, Enter for no): ",
   "glyphsMatch": "VS Code terminal box drawing is enabled.",
   "keepGlyphs": "Keep the terminal box-drawing settings in {path}? (Y/n, Enter for yes): ",

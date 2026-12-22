@@ -1,10 +1,12 @@
 # Changelog
 
-## [Unreleased]
+## [1.1.0] - 2026-12-22
 
+- Add Linux support alongside macOS and run the installed integration tests on Linux in CI.
 - Ask for the status-line label and accent color during first-time interactive `script/setup` (Enter keeps the login name and amber defaults).
-- Draw the user-message bracket's top arm with `▁` (`U+2581`) on its own row above a blank spine row instead of `▔` (`U+2594`), eliminating top-corner misalignment in Menlo and macOS Terminal.app while keeping copy-clean text rows.
+- Draw the user-message bracket's top thin line with `▁` (`U+2581`) on its own row above a blank band row instead of `▔` (`U+2594`), eliminating top-corner misalignment in Menlo and macOS Terminal.app while keeping copy-clean text rows.
 - Detect disabled VS Code terminal GPU acceleration (`terminal.integrated.gpuAcceleration: "off"`) and custom glyphs (`terminal.integrated.customGlyphs: false`) in `script/setup` and `script/setup --check`, and offer a reversible switch so VS Code draws seamless brackets and box lines.
+- Fix the zombie-process unit test fixture to work on macOS with Python 3.9 through 3.12 (`#5`).
 
 ## [1.0.0] - 2026-12-22
 

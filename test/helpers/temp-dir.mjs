@@ -1,7 +1,7 @@
-// The one way a test makes a temporary folder. tempDir's folder is removed when the test that made it ends, pass or
-// fail, after the test has finished and awaited the processes it started; a folder made outside any test, at the top
-// of a test file, is removed when the file's tests end. processTempDir is for code that runs outside a test, such as
-// the module that loads Pi for the tests or the real-terminal runner: its folder is removed when the process exits.
+// The one way a test makes a temporary folder. tempDir is for inside a test: its folder is removed when that test
+// ends, pass or fail, after the test has finished and awaited the processes it started. processTempDir is for a
+// whole test file (at top level) or code outside tests, such as the module that loads Pi for the tests or the
+// real-terminal runner: its folder is removed when the process exits.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,8 +23,8 @@ export function removeTempDirs() {
 process.once("exit", removeTempDirs);
 
 /**
- * A new, empty folder under the system's temporary folder, removed when the test that made it ends, or when the file's
- * tests end for a folder made outside any test.
+ * A new, empty folder under the system's temporary folder for use inside a test, removed when that test ends.
+ * Use processTempDir at a test file's top level or outside tests.
  * @param {string} [prefix]
  */
 export function tempDir(prefix = "pi-midnight-") {

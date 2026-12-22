@@ -76,8 +76,8 @@ Two rules hold for every commit. Setup writes each undo entry to `pi-midnight.in
 Before committing, check the changed behavior with the smallest relevant test. For wording alone, check the edited passage. Run installed tests when the change depends on the installed program. Before merging, verify the required checks on the final commit. Run `script/test --installed` to exercise the installed program locally.
 
 - **Languages.** TypeScript for the extensions and a test fixture, plain JavaScript for `lib/`, `script/`, and the tests, Python for the real-terminal helper, and POSIX `sh` for `script/`.
-- **Platforms.** This release supports macOS. The Linux checks test portability, not the installed package. The font setup tests run only on macOS.
-- **CI.** The workflow runs `script/test` on Linux on every push. To avoid using macOS minutes on every branch, it runs `script/test --installed --only integration` on macOS after merge to `main` and on manual runs. The final `check` job requires Linux to pass and accepts a pass or a skip on macOS.
+- **Platforms.** Supports macOS and Linux. macOS font setup tests run only on macOS; the remaining integration tests run on both macOS and Linux.
+- **CI.** The workflow runs `script/test` and `script/test --installed --only integration` on Linux on every push. To avoid using macOS minutes on every branch, it runs `script/test --installed --only integration` on macOS after merge to `main` and on manual runs. The final `check` job requires Linux to pass and accepts a pass or a skip on macOS.
 - **Test groups.** See [Change it](#change-it) for the credential-free and installed-Pi runs. There are no live runs.
 
 ## Release
