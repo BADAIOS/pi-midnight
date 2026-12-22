@@ -58,9 +58,20 @@ const PREFIXES = new Set([
   "e0b9a8799f32453a478c9122f8b83cee68e16db18f493ac81bc1d474594b5df4",
   "e7502c799b8f76fbed077ff2cd55c906ab144d5b88ef09a71abc70b5fad601f1",
 ]);
-// A GitHub link's account is allowed, whatever account hosts the repository; the repository's name in it is
-// still checked like any other word.
-const EXCEPTIONS = [/github\.com\/[A-Za-z0-9-]+\//g, /"[a-z]+_settings"/g, /"[a-z]+\.repo\.v1"/g];
+// This repository's GitHub account, from package.json, so this test names no account itself.
+const ACCOUNT = /^git\+https:\/\/github\.com\/([A-Za-z0-9-]+)\//.exec(
+  JSON.parse(readFileSync(join(repo, "package.json"), "utf8")).repository?.url ?? "",
+)?.[1];
+assert.ok(ACCOUNT, "package.json repository.url must name this repository's GitHub account");
+// This repository. Add a repository here when a file links to it under the same account.
+const LINKED = ["pi-midnight"];
+// A link's account is left out, and the repository's name after it still checked, only for this account on github.com
+// and one of those names. Every other GitHub address is checked in full, account included.
+const OWN_ADDRESS = new RegExp(
+  `(?<![A-Za-z0-9.-])github\\.com/${ACCOUNT}/(?=(?:${LINKED.join("|")})(?:\\.git)?(?=$|[/?#@)\\s"'\`>\\]]|[.,;:!](?:\\s|$)))`,
+  "gi",
+);
+const EXCEPTIONS = [OWN_ADDRESS, /"[a-z]+_settings"/g, /"[a-z]+\.repo\.v1"/g];
 
 // Whether this repository is private or public, from repo.json. While it is private, it may name the maintainer's
 // other private packages (the related packages below); once it is public, it may not, so each one leaves this list
@@ -109,6 +120,44 @@ test("the private-word check recognizes its targets without naming them", () => 
     NAMES.delete(sha("zorblat"));
     PREFIXES.delete(sha("qqx"));
   }
+});
+
+test("the account in a GitHub address is checked unless the address is this repository's or a linked one's", () => {
+  /** @param {string} word @param {() => void} check */
+  const withPrivateName = (word, check) => {
+    const hash = sha(word.toLowerCase());
+    const listed = NAMES.has(hash);
+    NAMES.add(hash);
+    try {
+      check();
+    } finally {
+      if (!listed) NAMES.delete(hash);
+    }
+  };
+  const caught = ["a private name"];
+  withPrivateName("zorblat", () => {
+    for (const name of [...LINKED, "unrelated"]) {
+      assert.deepEqual(problems(`https://github.com/zorblat/${name}`), caught, name);
+    }
+  });
+  // Only the account is left out. The repository's name after it is still checked.
+  for (const name of LINKED) {
+    withPrivateName(name, () => assert.deepEqual(problems(`https://github.com/${ACCOUNT}/${name}`), caught, name));
+  }
+  withPrivateName(ACCOUNT, () => {
+    for (const name of LINKED) {
+      for (const end of ["", ".git", "/issues", "@v1", ".", ", and more"]) {
+        assert.deepEqual(problems(`see https://github.com/${ACCOUNT}/${name}${end}`), [], end);
+      }
+      for (const near of [`${name}-x`, `${name}.extra`, `${name}.git-x`]) {
+        assert.deepEqual(problems(`https://github.com/${ACCOUNT}/${near}`), caught, near);
+      }
+      for (const host of ["notgithub.com", "sub.github.com", "my-github.com"]) {
+        assert.deepEqual(problems(`https://${host}/${ACCOUNT}/${name}`), caught, host);
+      }
+    }
+    assert.deepEqual(problems(`https://github.com/${ACCOUNT}/unrelated`), caught);
+  });
 });
 
 test("no tracked file names a private fleet, machine, person, project, package, or record id", () => {
