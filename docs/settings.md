@@ -93,13 +93,13 @@ Run `script/setup --reconfigure` to switch palettes. If you switch themes withou
 
 Setup asks about settings that differ. With `--reconfigure`, it also revisits settings it changed before. If the terminal or window colors it applied still match, setup asks whether to keep them. Answer no to restore the earlier values.
 
-| Question | What changes | If you press Enter |
-|---|---|---|
-| Terminal colors | A black terminal for `Midnight` or a white one for `Zenith`, with matching text, 16 shell colors, and cursor and selection colors from `label.color`. Setup sets `terminal.integrated.minimumContrastRatio` to `1` so VS Code leaves those colors alone. | Yes |
-| Terminal font | `terminal.integrated.fontFamily`, to JetBrains Mono. Setup asks macOS whether it can use the font. If the font is missing, setup installs it with `brew install --cask font-jetbrains-mono` only when Homebrew confirms the font package is absent. If the files exist but macOS cannot use the font, setup and `--check` point to Font Book. Setup does not install a second copy. | Yes |
-| Terminal box drawing | Offered only when `terminal.integrated.gpuAcceleration` is `"off"` or `terminal.integrated.customGlyphs` is `false` (answers key `vscode.glyphs`). Sets whichever is disabled to `"auto"` or `true` so VS Code draws seamless user-message brackets and box lines itself. | No |
-| Window colors | `Midnight` uses black surfaces and dark gray borders. `Zenith` selects VS Code's built-in `Light Modern` theme for syntax and controls, with a white editor and light gray side bar and tabs. Both take their accents from `label.color` (amber by default, adjusted for readability in `Zenith`). | No |
-| Terminal tab title | `terminal.integrated.tabs.title`, to `"${sequence}"`, so VS Code shows the session name in its terminal side panel. Setup shows the current value before asking. | No |
+| Question | Answers key | What changes | If you press Enter |
+|---|---|---|---|
+| Terminal colors | `vscode.terminalColors` | A black terminal for `Midnight` or a white one for `Zenith`, with matching text, 16 shell colors, and cursor and selection colors from `label.color`. Setup sets `terminal.integrated.minimumContrastRatio` to `1` so VS Code leaves those colors alone. | Yes |
+| Terminal font | `vscode.font` | `terminal.integrated.fontFamily`, to JetBrains Mono. Setup asks macOS whether it can use the font. If the font is missing, setup installs it with `brew install --cask font-jetbrains-mono` only when Homebrew confirms the font package is absent. If the files exist but macOS cannot use the font, setup and `--check` point to Font Book. Setup does not install a second copy. | Yes |
+| Terminal box drawing | `vscode.glyphs` | Offered only when `terminal.integrated.gpuAcceleration` is `"off"` or `terminal.integrated.customGlyphs` is `false`. Sets whichever is disabled to `"auto"` or `true` so VS Code draws seamless user-message brackets and box lines itself. | No |
+| Window colors | `vscode.window` | `Midnight` uses black surfaces and dark gray borders. `Zenith` selects VS Code's built-in `Light Modern` theme for syntax and controls, with a white editor and light gray side bar and tabs. Both take their accents from `label.color` (amber by default, adjusted for readability in `Zenith`). | No |
+| Terminal tab title | `vscode.tabTitle` | `terminal.integrated.tabs.title`, to `"${sequence}"`, so VS Code shows the session name in its terminal side panel. Setup shows the current value before asking. | No |
 
 After a change, setup prints a line such as `Changed 21 VS Code settings for the terminal colors in <file>. Run script/setup --restore-vscode to put your previous VS Code settings back.` If you answer no, setup remembers. `script/setup --reconfigure` asks again, and a no there puts that group back. `script/setup --check` names every setting each group would change, or has changed.
 

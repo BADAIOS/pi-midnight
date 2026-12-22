@@ -140,13 +140,13 @@ pi-midnight derives `<computer>` from the endpoint itself and never stores host 
 
 ## Your own messages
 
-A bracket marks each message you send. Its left edge is a one-cell band of spaces with a background color. A thin line extends right from the band on a separate row above the message and another below it. Each line spans a fifth of the message width, from 6 to 16 cells. At 80 columns or more it spans 16 cells. The message keeps the theme's own background, which Midnight leaves unset.
+A bracket marks each message you send. Its left edge is a one-cell band of spaces with a background color, starting with a blank band row above the message. A thin line spans the band column and extends right on a row above that blank band row, and another extends right from the band below the message. Each thin line extends a fifth of the message width, from 6 to 16 cells (16 cells at 80 columns or more). The message keeps the theme's own background, which Midnight and Zenith leave unset.
 
 ### The bracket's color
 
 The band starts from the color the status line draws the label in (`label.color`, or a folder label's color inside that folder), after ensuring 4.5:1 readability on the active theme. It mixes that color toward the background behind your message, keeping 48% of the label color. On Midnight, default amber `#FFB347` dims to `#7A5622`. On mid-tone message backgrounds, pi-midnight adjusts the band so its contrast against that background stays within 1.65:1 to 5:1 on dark themes and 1.9:1 to 4:1 on light themes.
 
-Each thin line starts beside the band in the dimmed band color and fades toward the background behind your message, one cell at a time. Every cell takes the same step in red, green, and blue, so the last cell nearly reaches the background. The background behind your message depends on the theme:
+The top thin line begins in the dimmed band color over the band column, and both thin lines fade from that color toward the background behind your message, one cell at a time. Every cell takes the same step in red, green, and blue, so the last cell nearly reaches the background. The background behind your message depends on the theme:
 
 | Theme | Background behind your message |
 |---|---|
