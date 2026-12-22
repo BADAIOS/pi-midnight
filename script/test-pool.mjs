@@ -73,6 +73,10 @@ const MESSAGES = {
   test_pool_summary_jobs: "=== {ran} of {total} jobs ran, {workers} at a time, in {seconds}s ===",
   test_pool_summary_tests: "Tests: {tests} total, {pass} pass, {fail} fail, {cancelled} cancelled, {skipped} skipped.",
   test_pool_summary_screens: "Real-terminal checks: {screens} total, {pass} pass, {fail} fail.",
+  test_pool_repeat_imported:
+    "Repeated tests: {count} of {first} in {place}, also imported by {file}. Only {place} runs them.",
+  test_pool_repeat_inherited:
+    "Repeated tests: {count} of {first} in {place} run again as {case} in {file}. Put shared setup in a class without tests.",
   test_pool_slowest_header: "Slowest jobs:",
   test_pool_slowest_row: "  {seconds}s {status} {name}",
   test_pool_failed_list: "Failed jobs: {names}",
@@ -83,6 +87,80 @@ const MESSAGES = {
   test_pool_folder_replaced_preserved:
     "Moved {path} to {preserved} instead of deleting it: it was replaced during the run.",
 };
+
+// Runs one unittest target as `python -m unittest -v` does, without the classes it imports from another target of the
+// same plan entry. The Python pool holds the same program.
+const UNITTEST_ONCE = `import json, os, sys, unittest
+from unittest import TestCase, TestLoader
+
+TARGETS = {os.path.realpath(t) if os.path.isabs(t) else t for t in json.loads(sys.argv[1])}
+# What Python and unittest set on every class.
+OWN = {"__annotate_func__", "__annotations__", "__annotations_cache__", "__dict__", "__doc__", "__firstlineno__"}
+OWN |= {"__module__", "__qualname__", "__static_attributes__", "__weakref__", "_classSetupFailed", "_class_cleanups"}
+repeats = {}
+
+
+def file_of(cls):
+    path = getattr(sys.modules.get(cls.__module__), "__file__", None)
+    return path and os.path.realpath(path)
+
+
+def overrides(case, first):
+    added = {n for k in case.__mro__ if k not in first.__mro__ for n in vars(k)} - OWN
+    return any(hasattr(first, n) for n in added)
+
+
+class Once(TestLoader):
+    module = None
+
+    def loadTestsFromModule(self, module, *args, **kwargs):
+        # A file with load_tests chooses its own tests.
+        before, self.module = self.module, None if hasattr(module, "load_tests") else module
+        try:
+            return super().loadTestsFromModule(module, *args, **kwargs)
+        finally:
+            self.module = before
+
+    def collected(self, cls, name):
+        module = sys.modules.get(cls.__module__)
+        return (
+            issubclass(cls, TestCase)
+            and cls is not TestCase
+            and (cls.__module__ in TARGETS or file_of(cls) in TARGETS)
+            and getattr(module, cls.__name__, None) is cls
+            and not hasattr(module, "load_tests")
+            and name in super().getTestCaseNames(cls)
+        )
+
+    def getTestCaseNames(self, case):
+        names = super().getTestCaseNames(case)
+        if self.module is None:
+            return names
+        imported = case.__module__ != self.module.__name__
+        kept = []
+        for name in names:
+            places = [case] if imported else [c for c in case.__mro__[1:] if not overrides(case, c)]
+            first = next((c for c in places if self.collected(c, name)), None)
+            # An imported class is the same class. An inherited test may act differently, so it runs and is only named.
+            if first is None or not imported:
+                kept.append(name)
+            if first is not None:
+                key = (case.__name__, self.module.__file__, first.__name__, file_of(first), imported)
+                repeats[key] = repeats.get(key, 0) + 1
+        return kept
+
+
+if sys.path and sys.path[0] == "":
+    sys.path[0] = os.getcwd()
+sys.argv = ["python -m unittest", "-v", sys.argv[2]]
+result = unittest.main(module=None, argv=sys.argv, testLoader=Once(), exit=False).result
+for key, count in repeats.items():
+    print("test-pool-repeat " + json.dumps([*key, count]), file=sys.stderr)
+if not result.wasSuccessful():
+    sys.exit(1)
+if result.testsRun == 0 and not result.skipped and not repeats and sys.version_info >= (3, 12):
+    sys.exit(5)
+`;
 
 function fmt(key, vars = {}) {
   return MESSAGES[key].replace(/\{([a-zA-Z0-9_]+)\}/g, (_, k) => String(vars[k] ?? ""));
@@ -665,6 +743,7 @@ function loadAndValidatePlan(repoRoot) {
         if (matched.length === 0) {
           return { error: `job "${entry.name}" pattern "${spec}" matched no files`, path: planPath };
         }
+        const places = JSON.stringify(matched.map((file) => resolve(repoRoot, file)));
         targets = matched.map((file) => {
           const absFile = resolve(repoRoot, file);
           const runArg = relative(jobCwd, absFile) || file;
@@ -672,7 +751,7 @@ function loadAndValidatePlan(repoRoot) {
             jobName: matched.length === 1 && !hasGlobMeta(spec) ? entry.name : file,
             targetKey: file,
             filePath: absFile,
-            argv: [...entry.python, "-m", "unittest", "-v", runArg],
+            argv: [...entry.python, "-c", UNITTEST_ONCE, places, runArg],
           };
         });
       } else if (
@@ -686,6 +765,8 @@ function loadAndValidatePlan(repoRoot) {
             return { error: `job "${entry.name}" has duplicate unittest target "${item}"`, path: planPath };
           seenMod.add(item);
         }
+        const placeOf = (item) => (existsSync(resolve(repoRoot, item)) ? resolve(repoRoot, item) : item);
+        const places = JSON.stringify(spec.map(placeOf));
         targets = spec.map((item) => {
           const absCand = resolve(repoRoot, item);
           const isFile = existsSync(absCand);
@@ -694,7 +775,7 @@ function loadAndValidatePlan(repoRoot) {
             jobName: spec.length === 1 ? entry.name : item,
             targetKey: item,
             filePath: isFile ? absCand : null,
-            argv: [...entry.python, "-m", "unittest", "-v", runArg],
+            argv: [...entry.python, "-c", UNITTEST_ONCE, places, runArg],
           };
         });
       } else {
@@ -1338,6 +1419,24 @@ function venvMatches(repoRoot) {
   return true;
 }
 
+// What a unittest job said about tests that another job runs too.
+function repeatLines(output) {
+  const shown = (path) => relative(canonicalPath(REPO_ROOT), canonicalPath(path));
+  return [...output.matchAll(/^test-pool-repeat (\[.*\])$/gm)].flatMap(([, row]) => {
+    let fields;
+    try {
+      fields = JSON.parse(row);
+    } catch {
+      return [];
+    }
+    const [name, file, first, place, imported, count] = fields;
+    // A test can print such a line too.
+    if (![name, file, first, place].every((field) => typeof field === "string") || !Number.isInteger(count)) return [];
+    const key = imported ? "test_pool_repeat_imported" : "test_pool_repeat_inherited";
+    return fmt(key, { case: name, file: shown(file), count, first, place: shown(place) });
+  });
+}
+
 function countersFromWire({ screens_pass, screens_fail, ...counts }) {
   return { ...counts, screensPass: screens_pass, screensFail: screens_fail };
 }
@@ -1364,8 +1463,10 @@ function readInputs(inputs, stdio) {
 }
 
 // The saved passes for this checkout, or null when it is not a Git checkout or saving is off.
-function openRecords(repoRoot, stdio, planInputs) {
+function openRecords(repoRoot, stdio, planInputs, ownedPaths) {
   const folder = recordsFolder();
+  const holdsFolder = (path) => folder !== null && isInsideDir(canonicalPath(path), canonicalPath(folder));
+  const doomed = ownedPaths.find(holdsFolder);
   const code = folder === null ? null : openCodeReader(repoRoot, stdio);
   if (code === null) return null;
   const tree = code.tree();
@@ -1393,6 +1494,7 @@ function openRecords(repoRoot, stdio, planInputs) {
   // A job may install node_modules, so a checkout without it is judged when a pass is saved. A stale .venv never waits.
   const hadPackages = existsSync(join(repoRoot, "node_modules"));
   let problem = hadPackages ? packagesProblem(repoRoot) : venvProblem(repoRoot);
+  if (doomed !== undefined) problem = `${folder} is inside ${doomed}, which this run deletes`;
   let waiting = [];
   let unsaved = false;
   let lastSave = Date.now();
@@ -1465,7 +1567,9 @@ function openRecords(repoRoot, stdio, planInputs) {
       const r = readJson(pathFor(job.name));
       if (r?.schema !== RECORD_SCHEMA || r.tree !== tree || r.name !== job.name || !isPlainObject(r.counts))
         return null;
-      if (r.counts.skipped > 0 && (r.host !== host || r.require_all !== requireAll)) return null;
+      // A strict run fails where a loose one skips for a missing tool, so its pass covers both.
+      const sameSkips = r.host === host && (r.require_all === requireAll || r.require_all === "1");
+      if (r.counts.skipped > 0 && !sameSkips) return null;
       return r;
     },
     add(rec) {
@@ -1528,6 +1632,7 @@ async function main(stopState) {
       removeLinkSafe(resolve(ownPath));
     }
   };
+  stopState.onStartFault = cleanupRawOwn;
   const parsedArgs = parseArgs(rawArgv);
   if (parsedArgs.error) {
     process.stderr.write(`${fmt("test_pool_invalid_arg", { detail: parsedArgs.error })}\n`);
@@ -1623,7 +1728,7 @@ async function main(stopState) {
 
   const selectedRegular = eligible.filter((j) => !j.finally && selectedSet.has(j.name));
   const selectedFinally = eligible.filter((j) => j.finally && selectedSet.has(j.name));
-  const records = openRecords(REPO_ROOT, stdio, plan.inputs);
+  const records = openRecords(REPO_ROOT, stdio, plan.inputs, [...ownedSet]);
   const saved = new Map(); // jobName -> saved pass
   if (records !== null && !opts.fresh) {
     for (const j of [...selectedRegular, ...selectedFinally]) {
@@ -1662,6 +1767,8 @@ async function main(stopState) {
   // Yield one event-loop turn so any signal delivered during start-up is observed first.
   await new Promise((r) => setImmediate(r));
 
+  // From here the end of the run removes what it owns, because jobs may still use it.
+  stopState.onStartFault = null;
   const runStart = Date.now();
   const totalRegular = regularJobs.length;
   if (nothingToRun) {
@@ -1720,6 +1827,7 @@ async function main(stopState) {
   const ranList = [];
   const notStarted = []; // { name, reason }
   const jobTmpSnapshots = new Map(); // jobName -> { tmpDir, initialLeftovers, outcome }
+  const repeats = []; // one line for each class whose tests another job runs too
   let jobCounter = 0;
   const jobFolderNames = new Map();
 
@@ -1750,9 +1858,6 @@ async function main(stopState) {
       jobFolderNames.set(`${idx}`, job.name);
       const tmpDir = join(jobDir, "tmp");
       const homeDir = join(jobDir, "home");
-      mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
-      mkdirSync(homeDir, { recursive: true, mode: 0o700 });
-      for (const created of [jobDir, tmpDir, homeDir]) recordFolder(recorded, created);
       const logPath = join(logsDir, `${idx}.log`);
 
       const env = {
@@ -1770,7 +1875,24 @@ async function main(stopState) {
       }
 
       const envPath = join(jobDir, "env.json");
-      writeFileSync(envPath, JSON.stringify(env), { mode: 0o600 });
+      try {
+        mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
+        mkdirSync(homeDir, { recursive: true, mode: 0o700 });
+        for (const created of [jobDir, tmpDir, homeDir]) recordFolder(recorded, created);
+        writeFileSync(envPath, JSON.stringify(env), { mode: 0o600 });
+      } catch (error) {
+        // Something else holds the name, so it is a leftover and not this job's folder.
+        if (!recorded.has(jobDir)) jobFolderNames.delete(`${idx}`);
+        const outcome = `no job folder: ${error.code}`;
+        process.stdout.write(`${fmt("test_pool_job_fail", { seconds: fmtSeconds(0), name: job.name, outcome })}\n`);
+        const counters = parseJobCounters("");
+        const rec = { job, passed: false, outcome, elapsedMs: 0, counters, leftovers: [], leftoverPids: [] };
+        results.set(job.name, rec);
+        ranList.push(rec);
+        records?.forget(job.name);
+        resolveJob(rec);
+        return;
+      }
 
       const startMs = Date.now();
       const leader = spawn(
@@ -1839,6 +1961,7 @@ async function main(stopState) {
           output = "";
         }
 
+        if (job.kind === "unittest") repeats.push(...repeatLines(output));
         const counters = parseJobCounters(output);
         const leftovers = listRelativeEntries(tmpDir);
         const rawOutcome = reportMissing ? "leader failed" : formatRawOutcome(code, signal);
@@ -2134,6 +2257,8 @@ async function main(stopState) {
     );
   }
 
+  for (const line of repeats) process.stdout.write(`${line}\n`);
+
   if (ranList.length > 0) {
     const slowest = [...ranList].sort((a, b) => b.elapsedMs - a.elapsedMs).slice(0, 10);
     process.stdout.write(`${fmt("test_pool_slowest_header")}\n`);
@@ -2218,6 +2343,7 @@ if (process.argv[2] === "--internal-leader") {
     secondStop: false,
     onFirstStop: null,
     onSecondStop: null,
+    onStartFault: null,
   };
 
   function handleStopSignal(sig) {
@@ -2243,6 +2369,7 @@ if (process.argv[2] === "--internal-leader") {
     (code) => exitAfterFlush(code),
     (err) => {
       process.stderr.write(`${err?.stack || err}\n`);
+      stopState.onStartFault?.();
       exitAfterFlush(1);
     },
   );
