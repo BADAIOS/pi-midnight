@@ -1,4 +1,4 @@
-// Fresh setup uses the default label. Reconfiguration also offers the label's text and color.
+// Both fresh setup and --reconfigure ask for the theme, label text, and label color.
 // script/check compares the settings table in test/unit/document-tables.mjs.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -6,18 +6,17 @@ import { test } from "node:test";
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
-test("fresh setup asks only for the theme, and --reconfigure asks for the theme and the label's text and color", () => {
+test("fresh setup and --reconfigure both ask for the theme and the label's text and color", () => {
   const setup = read("script/setup.mjs");
   const body = /async function askQuestions\([\s\S]*?\n}\n/.exec(setup)?.[0] ?? "";
   assert.ok(body, "found askQuestions");
   assert.equal(
     (body.match(/askTheme\(|rl\.question\(|askColor\(/g) ?? []).length,
     3,
-    "one prompt for the theme, plus text and color for --reconfigure",
+    "one prompt each for theme, label text, and label color",
   );
-  assert.match(body, /questionCount\(1, "Pi's theme"\)/, "fresh install announces one theme question");
-  assert.match(body, /questionCount\(3, "Pi's theme and status line"\)/, "--reconfigure announces three questions");
-  assert.match(body, /if \(reconfigure\)/, "label prompts run only when reconfiguring");
+  assert.match(body, /questionCount\(3, "Pi's theme and status line"\)/, "announces three questions for Pi");
+  assert.doesNotMatch(body, /if \(reconfigure\)/, "label prompts run on fresh setup as well as --reconfigure");
   assert.doesNotMatch(body, /folders\.push|keepStatusColors/);
 });
 

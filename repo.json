@@ -177,12 +177,12 @@
     },
     {
       "key": "label.text",
-      "question": "What label should start the status line? Set it with --reconfigure, --answers, or pi-midnight.json.",
+      "question": "What label should start the status line?",
       "default": "the login name, exactly as the system reports it"
     },
     {
       "key": "label.color",
-      "question": "Which color should the label be? Set it with --reconfigure, --answers, or pi-midnight.json.",
+      "question": "Which color should the label be?",
       "default": "#FFB347"
     },
     {

@@ -19,7 +19,7 @@ cd pi-midnight
 script/setup
 ```
 
-Press Enter for Midnight or choose Zenith. Your login name appears on the status line. Setup reuses an existing npm installation. Otherwise, Pi loads the package from this folder, so keep it in place.
+Press Enter to keep the defaults (Midnight, your login name, and amber), or pick Zenith and your own label and accent color. Setup reuses an existing npm installation. Otherwise, Pi loads the package from this folder, so keep it in place.
 
 Setup asks before changing [VS Code colors, font or terminal titles](docs/settings.md#vs-code-settings). For the optional JetBrains Mono font, setup can use Homebrew. If you use Codex, setup may also offer to [refresh usage while Pi is closed](docs/reference.md#the-scheduled-refresh).
 
@@ -39,7 +39,7 @@ Run setup commands from the folder you cloned or extracted. pi-midnight adds no 
 
 | Command or key | What it does |
 |---|---|
-| `script/setup` | Installs pi-midnight and selects a theme |
+| `script/setup` | Installs pi-midnight and sets up the theme, label and accent color |
 | `script/setup --reconfigure` | Changes the theme, label or accent color and revisits VS Code choices |
 | `script/setup --answers FILE` | Reads [setup choices](docs/settings.md#answers-file) from a JSON file |
 | `script/setup --check` | Checks the installation and reports differences without changing anything |
