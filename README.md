@@ -6,7 +6,7 @@ pi-midnight replaces [Pi](https://pi.dev)'s standard footer with a model line an
 
 ## What it needs
 
-- macOS only.
+- macOS or Linux.
 - [Pi](https://pi.dev) 1.5.0 or later.
 - Node 20 or later and npm.
 - Git to clone the repository, or [a source archive](#install-without-cloning). Showing the branch on the status line requires Git 2.11 or later.
@@ -21,11 +21,11 @@ script/setup
 
 Press Enter to keep the defaults (Midnight, your login name, and amber), or pick Zenith and your own label and accent color. Setup reuses an existing npm installation. Otherwise, Pi loads the package from this folder, so keep it in place.
 
-Setup asks before changing [VS Code colors, font or terminal titles](docs/settings.md#vs-code-settings). For the optional JetBrains Mono font, setup can use Homebrew. If you use Codex, setup may also offer to [refresh usage while Pi is closed](docs/reference.md#the-scheduled-refresh).
+Setup asks before changing [VS Code colors, font, box drawing or terminal titles](docs/settings.md#vs-code-settings). For the optional JetBrains Mono font, setup can use Homebrew on macOS. If you use Codex, setup may also offer to [refresh usage while Pi is closed](docs/reference.md#the-scheduled-refresh).
 
 ### Install without cloning
 
-On GitHub, open **Releases** and download the source archive for the version you want. Extract it, run `script/setup` in that folder and keep the folder in place.
+On GitHub, open [Releases](https://github.com/BADAIOS/pi-midnight/releases) and download the source archive for [`v1.1.0`](https://github.com/BADAIOS/pi-midnight/releases/tag/v1.1.0) rather than the `main` branch, which may hold unreleased code. Extract it, run `script/setup` in that folder and keep the folder in place.
 
 ## Use
 

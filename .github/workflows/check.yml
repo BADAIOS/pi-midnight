@@ -1,4 +1,4 @@
-# Linux runs the checks and unit tests. macOS runs the integration tests, including font setup.
+# Linux runs the checks, unit tests, and integration tests. macOS runs the integration tests, including macOS font setup.
 # Maintainers run the real-terminal tests locally with script/test --installed.
 # Every action is pinned to a commit. The four downloaded programs (gitleaks, osv-scanner, ShellCheck, and shfmt)
 # are pinned to a checksum. Pi, Semgrep, and uv are pinned to a version.
@@ -61,6 +61,9 @@ jobs:
 
       - name: Check and test
         run: script/test
+
+      - name: Run the integration tests
+        run: script/test --installed --only integration
 
   macos:
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
