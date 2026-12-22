@@ -321,6 +321,50 @@ test("tabTitle applies independently, works with Zenith, declines unchanged, and
   assert.equal(f.text(), withTab);
 });
 
+test("glyphs detects disabled gpuAcceleration and customGlyphs, notes them in --check, applies, and restores byte for byte", (t) => {
+  const gpuOff = FIXTURE.replace(
+    '"files.autoSave": "afterDelay",',
+    '"terminal.integrated.gpuAcceleration": "off",\n    "files.autoSave": "afterDelay",',
+  );
+  const f = fresh(gpuOff);
+  t.after(f.done);
+
+  // Without glyphs enabled in answers, non-interactive setup leaves gpuAcceleration: "off" alone and --check notes it.
+  const initial = f.answer({ terminalColors: false, font: false, window: false, tabTitle: false });
+  assert.equal(initial.status, 0, initial.out);
+  assert.equal(f.text(), gpuOff);
+  const checkOff = f.run("--check");
+  assert.equal(checkOff.status, 0, checkOff.out);
+  assert.match(
+    checkOff.out,
+    /1 VS Code setting for the terminal box drawing differs from the recommended one in .*terminal\.integrated\.gpuAcceleration/,
+  );
+
+  // Explicit glyphs: true flips only gpuAcceleration to "auto" and clears the --check note.
+  const applyFile = join(f.base, "glyphs-on.json");
+  writeFileSync(applyFile, JSON.stringify({ label: { text: "WORK" }, vscode: { glyphs: true } }));
+  const applied = f.run("--reconfigure", "--answers", applyFile);
+  assert.equal(applied.status, 0, applied.out);
+  assert.deepEqual(changed(gpuOff, f.text()), ["terminal.integrated.gpuAcceleration"]);
+  assert.equal(vs.parseSettings(f.text())["terminal.integrated.gpuAcceleration"], "auto");
+  assert.equal("terminal.integrated.customGlyphs" in vs.parseSettings(f.text()), false);
+  const checkOn = f.run("--check");
+  assert.equal(checkOn.status, 0, checkOn.out);
+  assert.doesNotMatch(checkOn.out, /terminal box drawing differs/);
+
+  // --restore-vscode puts back the exact earlier "off" value byte for byte.
+  const restored = f.run("--restore-vscode");
+  assert.equal(restored.status, 0, restored.out);
+  assert.equal(f.text(), gpuOff);
+
+  // Re-apply and decline on --reconfigure also puts back the exact earlier value.
+  assert.equal(f.run("--reconfigure", "--answers", applyFile).status, 0);
+  const declineFile = join(f.base, "glyphs-off.json");
+  writeFileSync(declineFile, JSON.stringify({ label: { text: "WORK" }, vscode: { glyphs: false } }));
+  assert.equal(f.run("--reconfigure", "--answers", declineFile).status, 0);
+  assert.equal(f.text(), gpuOff);
+});
+
 test("VS Code accents follow label.color, update when reconfigured, and restore byte for byte", (t) => {
   const f = fresh();
   t.after(f.done);

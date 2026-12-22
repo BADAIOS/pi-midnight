@@ -159,12 +159,17 @@ export function bracketDifferences(message, width, how) {
   const found = [];
   const wide = bracketed.findIndex((line) => visibleWidth(line) > width);
   if (wide >= 0) found.push(`row ${wide} is ${visibleWidth(bracketed[wide])} cells wide`);
-  // Pi pads both drawings with a row above and below; the bracket adds its arms inside those.
+  // Pi pads both drawings with a row above and below; the bracket adds the top arm row, a blank spine row, and the
+  // bottom arm row inside those.
   const ownRows = own.slice(1, -1).map(cells);
-  const rows = bracketed.slice(2, -2).map(cells);
+  const topArm = cells(bracketed[1] ?? "");
+  const topSpine = cells(bracketed[2] ?? "");
+  const rows = bracketed.slice(3, -2).map(cells);
+  if (!(topArm[1]?.ch === "▁" && topArm[1]?.fg === spine && topArm[1]?.bg !== spine))
+    found.push(`row 1 has no top arm corner: ${JSON.stringify(text(topArm))}`);
   for (const [at, row] of [
-    [1, cells(bracketed[1] ?? "")],
-    ...rows.map((row, k) => [k + 2, row]),
+    [2, topSpine],
+    ...rows.map((row, k) => [k + 3, row]),
     [bracketed.length - 2, cells(bracketed.at(-2) ?? "")],
   ])
     if (!(row[1]?.ch === " " && row[1]?.bg === spine))
@@ -193,8 +198,8 @@ export function copies(message, width, how) {
   const { own, bracketed, inner } = drawBoth(message, width, how);
   return {
     own: own.slice(1, -1).map((line) => text(cells(line).slice(1, 1 + inner))),
-    bracketed: bracketed.slice(2, -2).map((line) => text(cells(line).slice(3, 3 + inner))),
+    bracketed: bracketed.slice(3, -2).map((line) => text(cells(line).slice(3, 3 + inner))),
     // The leading cells a copy of a bracketed row takes before the message's own: Pi's margin, the spine, the gap.
-    leading: bracketed.slice(2, -2).map((line) => text(cells(line).slice(0, 3))),
+    leading: bracketed.slice(3, -2).map((line) => text(cells(line).slice(0, 3))),
   };
 }

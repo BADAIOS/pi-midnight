@@ -211,6 +211,11 @@
       "default": "asked, with yes recommended. Nothing changes without a yes"
     },
     {
+      "key": "vscode.glyphs",
+      "question": "Change your VS Code settings so the terminal draws seamless brackets and box lines?",
+      "default": "asked only in a terminal when terminal.integrated.gpuAcceleration is \"off\" or terminal.integrated.customGlyphs is false, with no recommended. Nothing changes without a yes"
+    },
+    {
       "key": "vscode.window",
       "question": "Change your VS Code settings so the window matches Midnight or Zenith?",
       "default": "asked only in a terminal, with no recommended. Nothing changes without a yes"

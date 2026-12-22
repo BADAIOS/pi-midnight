@@ -180,7 +180,7 @@ When you select rows of your message and copy them, the clipboard holds what a c
 - Block Markdown is drawn too. A level 1 or 2 heading copies without its `#`. List items copy with Pi's markers and indents, and a quote copies with Pi's `│` border. A table copies with Pi's box lines. Code copies with Pi's two-space indent, between its fence lines. A link reference definition draws nothing and copies as nothing.
 - Each row Pi wrapped ends in a line break.
 
-The thin lines are `▔` and `▁` characters. A copy picks them up only when the selection reaches their rows.
+The thin lines are `▁` characters. A copy picks them up only when the selection reaches their rows.
 
 ### Narrow terminals and long messages
 
