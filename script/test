@@ -21,7 +21,8 @@ done
 if (
   exec >/dev/null 2>&1
   sh -c 'kill -HUP $$'
-  s=$?; exit "$s"
+  s=$?
+  exit "$s"
 ); then
   export TEST_POOL_HUP_IGNORED=1
 fi
