@@ -29,27 +29,21 @@ test("no reference row claims plan and allowance for a Pi sign-in this package d
   }
 });
 
-const ASKED = ["theme"];
-const RECONFIGURE_ONLY = ["label.text", "label.color"];
+const ASKED = ["theme", "label.text", "label.color"];
 const NOT_ASKED = ["folders", "keepStatusColors", "keepToolDisplays", "activityColors", "localProviders"];
 
 test("docs/settings.md and repo.json match which settings setup asks for", () => {
   const table = read("docs/settings.md").split("## Answers file")[0];
   const prefs = JSON.parse(read("repo.json")).preferences;
-  for (const key of [...ASKED, ...RECONFIGURE_ONLY, ...NOT_ASKED]) {
+  for (const key of [...ASKED, ...NOT_ASKED]) {
     const row = table.split("\n").find((l) => l.startsWith(`| \`${key}\``));
     assert.ok(row, `docs/settings.md has a row for ${key}`);
-    const expected = ASKED.includes(key)
-      ? /\| Yes \|$/
-      : RECONFIGURE_ONLY.includes(key)
-        ? /\| No \(only with `--reconfigure`\) \|$/
-        : /\| No \|$/;
+    const expected = ASKED.includes(key) ? /\| Yes \|$/ : /\| No \|$/;
     assert.match(row, expected, key);
     const pref = prefs.find((p) => p.key === key);
     assert.ok(pref, `repo.json names ${key}`);
     if (NOT_ASKED.includes(key)) assert.match(pref.question, /setup does not ask$/, key);
-    else if (RECONFIGURE_ONLY.includes(key)) assert.match(pref.question, /--reconfigure/, key);
-    else assert.doesNotMatch(pref.question, /setup does not ask/, key);
+    else assert.doesNotMatch(pref.question, /setup does not ask|--reconfigure/, key);
   }
 });
 

@@ -21,6 +21,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify, stripVTControlCharacters } from "node:util";
+import { DEFAULT_LABEL_COLOR, loginName } from "../../lib/settings.mjs";
 import { coreTextEnv } from "../helpers/coretext.mjs";
 import { processTempDir, tempDir } from "../helpers/temp-dir.mjs";
 import { part, test } from "../helpers/test-parts.mjs";
@@ -839,16 +840,19 @@ test("setup's first line gives the true number of questions it is about to ask",
     const first = atTerminal(f);
     assert.match(
       first,
-      /one question about Pi's theme, then four questions about VS Code, then one question about the ChatGPT usage file\./,
+      /three questions about Pi's theme and status line, then four questions about VS Code, then one question about the ChatGPT usage file\./,
     );
     assert.doesNotMatch(first, /Setup has four questions about VS Code/, "an exact count is shown only once");
-    assert.equal(labelPrompts(first), 1, first);
+    assert.equal(labelPrompts(first), 3, first);
     assert.equal(yesNoPrompts(first), 4, first);
     assert.equal(refreshPrompts(first), 1, first);
-    assert.match(first, /#FFB347/, "fresh install previews the shipped default label color");
     const savedDefaults = JSON.parse(readFileSync(join(f.agentDir, "pi-midnight.json"), "utf8"));
     assert.equal(savedDefaults.theme, "Midnight");
-    assert.equal(savedDefaults.label, undefined, "fresh install keeps label on shipped defaults");
+    assert.deepEqual(
+      savedDefaults.label,
+      { text: loginName(), color: DEFAULT_LABEL_COLOR },
+      "Enter on fresh install saves the suggested login name and amber defaults",
+    );
     assert.equal(JSON.parse(readFileSync(f.record, "utf8")).usageRefreshDeclined, true, "the no is remembered");
     assert.doesNotMatch(first, /refreshes every/, "a no installs no job");
     assert.equal("usageRefreshJob" in JSON.parse(readFileSync(f.record, "utf8")), false);
@@ -907,29 +911,31 @@ test("setup's first line gives the true number of questions it is about to ask",
   }
 });
 
-test("Zenith first setup at a terminal selects Zenith, saves default label, and offers white VS Code colors", () => {
+test("Zenith first setup at a terminal selects Zenith, asks for label and color, and offers white VS Code colors", () => {
   const f = freshEnv();
   try {
     const out = atTerminal(f, [], { promptReplies: { "Type 1, 2, or a theme name:": "2" } });
     const plain = stripVTControlCharacters(out);
-    assert.equal(labelPrompts(out), 1, out);
+    assert.equal(labelPrompts(out), 3, out);
     assert.equal(yesNoPrompts(out), 4, "Zenith offers all four independent choices");
     assert.equal(refreshPrompts(out), 1, out);
-    assert.match(plain, /Setup has four questions about VS Code|then four questions about VS Code/);
+    assert.match(plain, /three questions about Pi's theme and status line, then four questions about VS Code/);
     assert.match(plain, /white terminal/);
     assert.match(plain, /Light Modern/);
     assert.match(plain, /so the terminal colors match\?/);
     assert.match(plain, /so the window matches Zenith\?/);
     assert.match(plain, /white editor, light gray side bar and tabs/);
-    assert.match(plain, /in amber, with no folder labels/);
-    assert.doesNotMatch(plain, /#FFB347/);
     assert.doesNotMatch(plain.slice(plain.indexOf("Type 1, 2, or a theme name:")), /pure black|black frame/);
     assert.match(plain, /so the terminal uses JetBrains Mono\?/);
     assert.match(plain, /so terminal tabs show the session name\?/);
     assert.equal(f.theme(), "Zenith");
     const saved = JSON.parse(readFileSync(join(f.agentDir, "pi-midnight.json"), "utf8"));
     assert.equal(saved.theme, "Zenith");
-    assert.equal(saved.label, undefined, "Zenith first setup leaves label on shipped defaults");
+    assert.deepEqual(
+      saved.label,
+      { text: loginName(), color: DEFAULT_LABEL_COLOR },
+      "Zenith first setup saves the suggested login name and amber on Enter",
+    );
     const check = f.run(["--check"]);
     assert.equal(check.status, 0, check.stdout + check.stderr);
     assert.match(check.stdout, /color theme Zenith/);
@@ -938,25 +944,29 @@ test("Zenith first setup at a terminal selects Zenith, saves default label, and 
   }
 });
 
-test("fresh setup at a terminal with no VS Code or Codex asks only the theme question", () => {
+test("fresh setup at a terminal with no VS Code or Codex asks for theme, label, and color and saves custom answers", () => {
   const f = freshEnv();
   try {
     const out = atTerminal(f, [], {
       env: { TERM_PROGRAM: "other", PI_MIDNIGHT_VSCODE_SETTINGS: join(f.base, "no-vscode", "settings.json") },
+      promptReplies: {
+        "Label (press Enter": "TEAM",
+        "Type a number, or a color code": "#3B82F6",
+      },
       withCodex: false,
     });
     const plain = stripVTControlCharacters(out);
-    assert.doesNotMatch(plain, /Setting up the theme for Pi:/, "no multi-section announcement for one question");
-    assert.equal(labelPrompts(out), 1, out);
+    assert.match(plain, /Setting up the theme for Pi: three questions about Pi's theme and status line\./);
+    assert.equal(labelPrompts(out), 3, out);
     assert.equal(yesNoPrompts(out), 0, out);
     assert.equal(refreshPrompts(out), 0, out);
     assert.match(plain, /Which color theme should Pi use\?/);
-    assert.doesNotMatch(plain, /^Label \(/m);
-    assert.doesNotMatch(plain, /Which color should the label be\?/);
+    assert.match(plain, /Label \(press Enter/);
+    assert.match(plain, /Which color should the label be\?/);
     assert.equal(f.theme(), "Midnight");
     const saved = JSON.parse(readFileSync(join(f.agentDir, "pi-midnight.json"), "utf8"));
     assert.equal(saved.theme, "Midnight");
-    assert.equal(saved.label, undefined, "fresh install keeps label on shipped defaults");
+    assert.deepEqual(saved.label, { text: "TEAM", color: "#3B82F6" });
   } finally {
     rmSync(f.base, { recursive: true, force: true });
   }

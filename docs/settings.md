@@ -7,8 +7,8 @@ pi-midnight keeps your choices in `pi-midnight.json` in Pi's agent folder. That 
 | Key | Value | Default | Setup asks |
 |---|---|---|---|
 | `theme` | The theme setup selects in Pi: `Midnight` (dark) or `Zenith` (light) | `Midnight` | Yes |
-| `label.text` | The short name that starts the status line | Your login name, as the system reports it | No (only with `--reconfigure`) |
-| `label.color` | Your accent color, such as `#FF0033`. It colors the label on the status line, headings in replies, the labels of the packages whose [activity color](for-package-authors.md#activity-colors) is `label`, the bracket beside your own messages, and optional VS Code accents | Amber `#FFB347` | No (only with `--reconfigure`) |
+| `label.text` | The short name that starts the status line | Your login name, as the system reports it | Yes |
+| `label.color` | Your accent color, such as `#FF0033`. It colors the label on the status line, headings in replies, the labels of the packages whose [activity color](for-package-authors.md#activity-colors) is `label`, the bracket beside your own messages, and optional VS Code accents | Amber `#FFB347` | Yes |
 | `folders` | A list of `{ "path", "text", "color" }`: a label and color for a folder and every folder below it | No folder labels | No |
 | `keepStatusColors` | Status keys for extensions whose text should keep its original colors | Other extensions' status text appears in gray. Context meters keep their own colors. | No |
 | `keepToolDisplays` | Tool names that keep their own display instead of a card | None | No |
@@ -32,7 +32,7 @@ This example keeps the `task_list` tool's own display and gives cards from `exam
 
 When two folder labels apply, the deeper folder wins. A folder path can start with `~`. Folder labels use the folders of the computer where Pi runs.
 
-On first setup, choose `Midnight` or `Zenith`. The label defaults to your login name in amber. Run `script/setup --reconfigure` to choose a theme and customize the label. Press Enter to keep the suggested value.
+On first setup, choose `Midnight` or `Zenith`, your status-line label, and its color. Press Enter at any question to take the suggested answer (Midnight, your login name, and amber). Run `script/setup --reconfigure` to change them later.
 
 You can also edit `pi-midnight.json` or supply an answers file. Reconfiguring preserves the settings you edit only in the file. `script/setup --answers FILE` changes those settings only when your answers supply new values.
 

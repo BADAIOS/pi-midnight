@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Install, check, reconfigure, or uninstall this package for Pi. Safe to run more than once.
 //
-//   script/setup                  install, asking which color theme to use when no settings exist
+//   script/setup                  install, asking for the color theme and label when no settings exist
 //   script/setup --check          change nothing, and report what is missing
 //   script/setup --reconfigure    ask the theme and label questions again
 //   script/setup --answers FILE   take the answers from a JSON file instead of asking
@@ -768,7 +768,7 @@ const UNASKED = [
 ];
 
 /**
- * Asks which color theme to use on fresh install, and also the label text and color on --reconfigure.
+ * Asks which color theme, status-line label, and label color to use on fresh install and on --reconfigure.
  * @param {number} vscodeMin @param {number} vscodeMax @param {boolean} [refresh]
  * @param {{ reconfigure?: boolean, saved?: any }} [options]
  */
@@ -776,62 +776,49 @@ async function askQuestions(vscodeMin, vscodeMax, refresh = false, { reconfigure
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
     const login = loginName();
-    const hasMore = Boolean(vscodeMax || refresh);
     say("");
-    if (reconfigure || hasMore) {
-      const then = !vscodeMax
-        ? ""
-        : vscodeMin === vscodeMax
-          ? `, then ${questionCount(vscodeMax, "VS Code")}`
-          : `, then up to ${questionCount(vscodeMax, "VS Code")}`;
-      const usage = refresh ? `, then ${questionCount(1, "the ChatGPT usage file")}` : "";
-      const piCount = reconfigure ? questionCount(3, "Pi's theme and status line") : questionCount(1, "Pi's theme");
-      say(`Setting up the theme for Pi: ${piCount}${then}${usage}.`);
-      say("Press Enter at any question to take the suggested answer. You can change everything later with");
-      say("script/setup --reconfigure.");
-      say("");
-    }
+    const then = !vscodeMax
+      ? ""
+      : vscodeMin === vscodeMax
+        ? `, then ${questionCount(vscodeMax, "VS Code")}`
+        : `, then up to ${questionCount(vscodeMax, "VS Code")}`;
+    const usage = refresh ? `, then ${questionCount(1, "the ChatGPT usage file")}` : "";
+    say(`Setting up the theme for Pi: ${questionCount(3, "Pi's theme and status line")}${then}${usage}.`);
+    say("Press Enter at any question to take the suggested answer. You can change everything later with");
+    say("script/setup --reconfigure.");
+    say("");
     const savedTheme = reconfigure ? resolveTheme(saved) : DEFAULT_THEME;
     const theme = await askTheme(rl, savedTheme);
-    if (reconfigure) {
-      const savedText =
-        typeof saved?.label?.text === "string" && saved.label.text.trim() ? saved.label.text.trim() : login;
-      const savedColor =
-        typeof saved?.label?.color === "string" && validColor(saved.label.color)
-          ? saved.label.color.toUpperCase()
-          : DEFAULT_LABEL_COLOR;
-      say("");
-      say("Pi shows a status line at the bottom of its screen. It starts with a short label,");
-      say("then the project you're in and its git branch. With your login name it looks like this:");
-      say("");
-      say(preview(login, DEFAULT_LABEL_COLOR));
-      say("");
-      say("You can pick that label and its color, such as your name, a nickname, or a team name.");
-      const text = (await rl.question(`Label (press Enter to keep "${savedText}"): `)).trim() || savedText;
-      say("");
-      say(
-        "The label's color also colors reply headings, the left band beside messages you send, and optional VS Code accents.",
-      );
-      say("The thin lines above and below each message fade toward the background.");
-      const color = await askColor(rl, "Which color should the label be?", savedColor, text);
-      say("");
-      say("Your status line will start like this:");
-      say("");
-      say(preview(text, color));
-      say("");
-      say(setupMessages.statusColors);
-      say(message("folderLabels", { path: settingsPath() }));
-      return { schema: SETTINGS_SCHEMA, theme, label: { text, color } };
-    }
+    const savedText =
+      reconfigure && typeof saved?.label?.text === "string" && saved.label.text.trim()
+        ? saved.label.text.trim()
+        : login;
+    const savedColor =
+      reconfigure && typeof saved?.label?.color === "string" && validColor(saved.label.color)
+        ? saved.label.color.toUpperCase()
+        : DEFAULT_LABEL_COLOR;
     say("");
-    const color = theme === "Zenith" ? setupMessages.defaultAmber : DEFAULT_LABEL_COLOR;
-    say(message("defaultLabelPreview", { login, color }));
+    say("Pi shows a status line at the bottom of its screen. It starts with a short label,");
+    say("then the project you're in and its git branch. With your login name it looks like this:");
     say("");
     say(preview(login, DEFAULT_LABEL_COLOR));
     say("");
+    say("You can pick that label and its color, such as your name, a nickname, or a team name.");
+    const text = (await rl.question(`Label (press Enter to keep "${savedText}"): `)).trim() || savedText;
+    say("");
+    say(
+      "The label's color also colors reply headings, the left band beside messages you send, and optional VS Code accents.",
+    );
+    say("The thin lines above and below each message fade toward the background.");
+    const color = await askColor(rl, "Which color should the label be?", savedColor, text);
+    say("");
+    say("Your status line will start like this:");
+    say("");
+    say(preview(text, color));
+    say("");
     say(setupMessages.statusColors);
-    say(message("labelChoices", { path: settingsPath() }));
-    return { schema: SETTINGS_SCHEMA, theme };
+    say(message("folderLabels", { path: settingsPath() }));
+    return { schema: SETTINGS_SCHEMA, theme, label: { text, color } };
   } finally {
     rl.close();
   }
