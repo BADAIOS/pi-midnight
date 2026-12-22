@@ -127,6 +127,7 @@ function documentTablesFixture() {
   mkdirSync(join(modules, ".bin"), { recursive: true });
   for (const tool of ["biome", "tsc"])
     writeFileSync(join(modules, ".bin", tool), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  writeFileSync(join(fixture, "script/check-package.mjs"), "process.exit(0);\n");
   const sdk = join(modules, "@earendil-works/pi-coding-agent");
   mkdirSync(join(sdk, "dist"), { recursive: true });
   writeFileSync(join(sdk, "package.json"), JSON.stringify({ name: "@earendil-works/pi-coding-agent" }));
@@ -159,6 +160,18 @@ test("script/check fails when a document table disagrees with the code", () => {
   const out = `${drifted.stdout}\n${drifted.stderr}`;
   assert.notEqual(drifted.status, 0, out);
   assert.match(out, /Reference has no row for xai/, out);
+});
+
+test("script/check fails when script/check-package.mjs reports a package problem", () => {
+  const { fixture, run } = documentTablesFixture();
+  writeFileSync(
+    join(fixture, "script/check-package.mjs"),
+    'console.error("check-package: synthetic problem");\nprocess.exit(1);\n',
+  );
+  const failed = run();
+  const out = `${failed.stdout}\n${failed.stderr}`;
+  assert.notEqual(failed.status, 0, out);
+  assert.match(out, /check-package: synthetic problem/, out);
 });
 
 test("script/temp-left fails, saying so, when it cannot list the folder", { skip: process.getuid?.() === 0 }, () => {

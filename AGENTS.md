@@ -51,7 +51,8 @@ Leave `mcp_servers_change` unhandled. Handling it would make this package respon
 | `lib/mcp.mjs` | The MCP count, following Pi's own acceptance rules |
 | `lib/vscode.mjs`, `script/setup.mjs` | Setup and the VS Code terminal settings |
 | `docs/for-package-authors.md` | The events other packages send. Update it when an event format changes. |
-| `script/check`, `biome.jsonc`, `tsconfig.json`, `tsconfig.mjs.json`, `tsconfig.test.json`, `ruff.toml` | Format, lint, type, security, secret, and dependency checks, run by `script/test` beside the tests |
+| `script/check`, `script/check-package.mjs`, `biome.jsonc`, `tsconfig.json`, `tsconfig.mjs.json`, `tsconfig.test.json`, `ruff.toml` | Format, lint, type, package, security, secret, and dependency checks, run by `script/test` beside the tests |
+| `.github/workflows/check.yml`, `.github/workflows/publish.yml` | Continuous integration and tag-triggered npm Trusted Publishing, gated by the `release` environment |
 
 ## Change it
 
@@ -81,4 +82,6 @@ Before committing, check the changed behavior with the smallest relevant test. F
 
 ## Release
 
-Use semantic versioning. In one commit, update `CHANGELOG.md` and the `version` in `repo.json`, `package.json`, and `package-lock.json`. Update the README's Install without cloning section to name and link the new tag and distinguish it from any unreleased code. Tag `vX.Y.Z` on `main` after `script/test` passes.
+Use semantic versioning. Between releases, record user-facing changes under `## [Unreleased]` in `CHANGELOG.md`. Internal test, CI, and tooling pull requests land on `main` without a release.
+
+When cutting a release, update `CHANGELOG.md` with a dated `## [X.Y.Z] - YYYY-MM-DD` heading and update `version` in `repo.json`, `package.json`, and `package-lock.json` in one commit. Update the README's Install without cloning section to name and link the new tag and distinguish it from unreleased code. After `script/test`, `node script/check-package.mjs --release`, and the GitHub Actions `check` workflow pass on that `main` commit, confirm npm Trusted Publishing is enabled for this repository (`publish.yml` and environment `release`) on npmjs.com, then tag `vX.Y.Z` and push the tag. `.github/workflows/publish.yml` runs `verify` and pauses on the `release` environment until a required reviewer approves publishing to npm.

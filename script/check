@@ -7,9 +7,10 @@
 #                     (tsconfig.mjs.json), it is strict except for untyped parameters. The tests
 #                     (tsconfig.test.json) are checked the same way, without null checks.
 #   document tables   the README and docs tables compared with the code, through the unit test runtime
+#   package           npm metadata, packed files, LICENSE text, pi resources, and publint --strict
 #   security          Semgrep for the code, Bandit for the Python files, gitleaks for secrets in the
 #                     working tree, and osv-scanner for known vulnerabilities in dependencies
-# Biome and TypeScript are pinned dev dependencies. Ruff, mypy, and Bandit run pinned through uv. A missing
+# Biome, TypeScript, and publint are pinned dev dependencies. Ruff, mypy, and Bandit run pinned through uv. A missing
 # system checker (shfmt, shellcheck, uv, gitleaks, semgrep, or osv-scanner) is reported as skipped, never
 # passed over silently. With CHECK_REQUIRE_ALL=1, as in CI, a missing checker fails the check.
 # The type check finds Pi in the global npm folder (npm root -g), or in the folder that PI_TEST_PACKAGE_DIR
@@ -108,6 +109,9 @@ if have uv; then uvx --from mypy==2.4.0 mypy --strict --no-error-summary $python
 
 echo "check: document tables"
 node --import=./test/helpers/test-runtime.mjs --test test/unit/document-tables.mjs
+
+echo "check: package"
+node script/check-package.mjs
 
 echo "check: secrets"
 if have gitleaks; then gitleaks dir . --no-banner --redact --log-level warn; fi
