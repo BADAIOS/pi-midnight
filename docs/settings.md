@@ -103,7 +103,7 @@ Setup asks about settings that differ. With `--reconfigure`, it also revisits se
 
 After a change, setup prints a line such as `Changed 21 VS Code settings for the terminal colors in <file>. Run script/setup --restore-vscode to put your previous VS Code settings back.` If you answer no, setup remembers. `script/setup --reconfigure` asks again, and a no there puts that group back. `script/setup --check` names every setting each group would change, or has changed.
 
-`script/setup --restore-vscode` puts every VS Code setting setup changed back to its earlier value, and removes the ones that were not there. A setting you changed yourself since keeps your value, and setup names it. Setup does not offer these settings again unless you run `script/setup --reconfigure`.
+`script/setup --restore-vscode` puts every VS Code setting that setup or Pi changed back to its earlier value, and removes the ones that were not there. A setting you changed yourself since keeps your value, and setup names it. Setup does not offer these settings again unless you run `script/setup --reconfigure`.
 
 ### The question inside Pi
 

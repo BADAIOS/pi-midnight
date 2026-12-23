@@ -205,16 +205,20 @@ test("Pi does not ask in an editor built on VS Code, which keeps its settings el
     writeFileSync(join(folder, "Code", "User", "settings.json"), OFF);
   }
   const env = { HOME: home, XDG_CONFIG_HOME: undefined, PI_MIDNIGHT_VSCODE_SETTINGS: undefined };
-  const own = setUp(t, { env, answer: "wait" });
-  await own.session();
-  assert.equal(own.questions.length, 1, "VS Code itself is asked about");
+  // Each case is a subtest, so the environment it changes is put back before the next one starts.
+  await t.test("VS Code itself is asked about", async (t) => {
+    const own = setUp(t, { env, answer: "wait" });
+    await own.session();
+    assert.equal(own.questions.length, 1);
+  });
   for (const other of [
     { __CFBundleIdentifier: "com.example.editor" },
     { CURSOR_TRACE_ID: "abc" },
     { TERM_PROGRAM_VERSION: "1.100.0-insider" },
-  ]) {
-    const pi = setUp(t, { env: { ...env, ...other } });
-    await pi.session();
-    assert.deepEqual(pi.questions, [], JSON.stringify(other));
-  }
+  ])
+    await t.test(JSON.stringify(other), async (t) => {
+      const pi = setUp(t, { env: { ...env, ...other } });
+      await pi.session();
+      assert.deepEqual(pi.questions, []);
+    });
 });
