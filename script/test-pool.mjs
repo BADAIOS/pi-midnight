@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Standard Node test pool (test-plan.v1).
-// Built-ins only (Node 20+). Resolves repository root as dirname(script)/..
+// Built-ins only (Node 20.11+ in version 20, or 21.2+). Resolves repository root as dirname(script)/..
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -65,6 +65,8 @@ const MESSAGES = {
   test_pool_leftovers_job_folder: "Files left by {name} in its job folder, outside its TMPDIR and HOME: {files}",
   test_pool_leftovers_run_folder: "Files left in the run folder, outside every job's folder: {files}",
   test_pool_leftovers_processes: "Processes left running by {name} after exit: {pids}",
+  test_pool_quiet:
+    "Stopped {name}: it reported nothing for {seconds} seconds, so it counts as failed. A program it started may still be running. TEST_QUIET_SECONDS changes this limit, and 0 turns it off.",
   test_pool_expect_short: "Job {name} reported {actual} tests, fewer than the expected {expected}.",
   test_pool_expect_short_screens:
     "Job {name} reported {actual} real-terminal checks, fewer than the expected {expected}.",
@@ -201,6 +203,13 @@ function listGroupPids(pgid) {
   }
 }
 
+// How long a node-test job may report nothing before it is stopped. Node ends each test within 5 minutes, so a longer
+// silence means that no test is running and the file cannot end by itself.
+function quietLimit() {
+  const raw = process.env.TEST_QUIET_SECONDS ?? "";
+  return /^(?:0|[1-9][0-9]{0,5})$/.test(raw) ? Number(raw) : 360;
+}
+
 function runLeader(args) {
   // Ignore stop signals in the leader itself; parent controls via stdin pipe.
   process.on("SIGINT", () => {});
@@ -215,6 +224,7 @@ function runLeader(args) {
   const logPath = args[0];
   const cwd = args[1];
   const envPath = args[2];
+  const quietSeconds = sepIdx > 3 ? Number(args[3]) : 0;
   const cmdArgv = args.slice(sepIdx + 1);
 
   let childEnv;
@@ -268,6 +278,7 @@ function runLeader(args) {
   let exitCode = null;
   let exitSignal = null;
   let leftoverPids = [];
+  let quiet = false;
 
   function signalGroup(sig) {
     if (!childPgid) return;
@@ -307,7 +318,7 @@ function runLeader(args) {
   function finishLeader() {
     if (done) return;
     done = true;
-    process.stdout.write(`${JSON.stringify({ code: exitCode, signal: exitSignal, leftoverPids })}\n`);
+    process.stdout.write(`${JSON.stringify({ code: exitCode, signal: exitSignal, leftoverPids, quiet })}\n`);
     exitAfterFlush(0);
   }
 
@@ -363,6 +374,33 @@ function runLeader(args) {
   process.stdin.on("close", onParentGone);
   process.stdin.resume();
 
+  // Stop a job whose log has not grown for quietSeconds. Each look adds its own interval, so a computer that sleeps
+  // or runs late never makes a job look quiet for longer than it was. A stop gives the job all the time it needs.
+  if (quietSeconds > 0) {
+    const stepMs = Math.min(5000, quietSeconds * 100);
+    let size = 0;
+    let quietMs = 0;
+    const watch = setInterval(() => {
+      if (childExited || stopRequested) {
+        clearInterval(watch);
+        return;
+      }
+      let now = size;
+      try {
+        now = statSync(logPath).size;
+      } catch {
+        // An unreadable log counts as quiet.
+      }
+      quietMs = now === size ? quietMs + stepMs : 0;
+      size = now;
+      if (quietMs >= quietSeconds * 1000) {
+        clearInterval(watch);
+        quiet = true;
+        signalGroup("SIGKILL");
+      }
+    }, stepMs);
+  }
+
   child.on("error", (err) => {
     childExited = true;
     exitCode = 127;
@@ -379,7 +417,7 @@ function runLeader(args) {
     childExited = true;
     exitCode = code;
     exitSignal = sig;
-    if (!stopRequested && isGroupAlive()) {
+    if (!stopRequested && !quiet && isGroupAlive()) {
       leftoverPids = listGroupPids(childPgid);
       signalGroup("SIGKILL");
     }
@@ -1895,9 +1933,10 @@ async function main(stopState) {
       }
 
       const startMs = Date.now();
+      const quietSeconds = job.kind === "node-test" ? quietLimit() : 0;
       const leader = spawn(
         process.execPath,
-        [SELF_PATH, "--internal-leader", logPath, job.cwd, envPath, "--", ...job.argv],
+        [SELF_PATH, "--internal-leader", logPath, job.cwd, envPath, `${quietSeconds}`, "--", ...job.argv],
         {
           cwd: job.cwd,
           env: process.env,
@@ -1964,10 +2003,15 @@ async function main(stopState) {
         if (job.kind === "unittest") repeats.push(...repeatLines(output));
         const counters = parseJobCounters(output);
         const leftovers = listRelativeEntries(tmpDir);
-        const rawOutcome = reportMissing ? "leader failed" : formatRawOutcome(code, signal);
+        const quiet = parsed?.quiet === true;
+        const rawOutcome = reportMissing
+          ? "leader failed"
+          : quiet
+            ? `quiet for ${quietSeconds}s`
+            : formatRawOutcome(code, signal);
         jobTmpSnapshots.set(job.name, { tmpDir, initial: new Set(leftovers), outcome: rawOutcome });
 
-        let passed = !reportMissing && code === 0 && !signal;
+        let passed = !reportMissing && !quiet && code === 0 && !signal;
         let outcome = rawOutcome;
         let expectShort = false;
         const counted = countedTests(counters);
@@ -1999,6 +2043,9 @@ async function main(stopState) {
             process.stdout.write(`${fmt("test_pool_job_output_header", { name: job.name, outcome, seconds: sec })}\n`);
             process.stdout.write(output.endsWith("\n") ? output : `${output}\n`);
           }
+        }
+        if (quiet) {
+          process.stdout.write(`${fmt("test_pool_quiet", { name: job.name, seconds: quietSeconds })}\n`);
         }
         if (leftovers.length > 0) {
           process.stdout.write(
@@ -2135,12 +2182,15 @@ async function main(stopState) {
   }
 
   // Second pass: check every job's tmp/ for late leftover files written after exit.
+  const passed = (name) => ranList.every((r) => r.job.name !== name || r.passed);
   let lateLeftoversFound = false;
+  let lateLeftoversUnexplained = false;
   for (const [name, snap] of jobTmpSnapshots.entries()) {
     const afterEntries = listRelativeEntries(snap.tmpDir);
     const late = afterEntries.filter((e) => !snap.initial.has(e));
     if (late.length > 0) {
       lateLeftoversFound = true;
+      if (passed(name)) lateLeftoversUnexplained = true;
       records?.forget(name);
       process.stdout.write(
         `${fmt("test_pool_leftovers_late", { name, outcome: snap.outcome, files: late.join(", ") })}\n`,
@@ -2202,9 +2252,11 @@ async function main(stopState) {
   );
   for (const line of folderReports) process.stderr.write(`${line}\n`);
 
-  // A fault outside every single job leaves no pass to trust.
-  const finalFailed = ranList.some((r) => r.job.finally && !r.passed);
-  const leftovers = lateLeftoversFound || runFolderLeftoversFound || folderReports.length > 0;
+  // A fault no failed job explains may belong to any job, so it leaves no pass to trust. A late file in a failed job's
+  // folder is that job's. A failed closing job checks again next time, since a job that failed has to run again.
+  const jobFailed = ranList.some((r) => !r.job.finally && !r.passed);
+  const finalFailed = !jobFailed && ranList.some((r) => r.job.finally && !r.passed);
+  const leftovers = lateLeftoversUnexplained || runFolderLeftoversFound || folderReports.length > 0;
   if (finalFailed || leftovers || groups.some((group) => !group.passed)) {
     for (const name of results.keys()) records?.forget(name);
   }
