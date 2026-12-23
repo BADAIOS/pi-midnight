@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Standard Node test pool (test-plan.v1).
-// Built-ins only (Node 20+). Resolves repository root as dirname(script)/..
+// Built-ins only (Node 20.14+ in version 20, or 22+). Resolves repository root as dirname(script)/..
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -727,6 +727,8 @@ function loadAndValidatePlan(repoRoot) {
             process.execPath,
             "--test",
             "--test-timeout=300000",
+            // The file ends with its last test. What a test left open would otherwise keep the run waiting forever.
+            "--test-force-exit",
             "--test-concurrency=1",
             "--test-reporter=spec",
             runArg,
@@ -2135,12 +2137,15 @@ async function main(stopState) {
   }
 
   // Second pass: check every job's tmp/ for late leftover files written after exit.
+  const passed = (name) => ranList.every((r) => r.job.name !== name || r.passed);
   let lateLeftoversFound = false;
+  let lateLeftoversUnexplained = false;
   for (const [name, snap] of jobTmpSnapshots.entries()) {
     const afterEntries = listRelativeEntries(snap.tmpDir);
     const late = afterEntries.filter((e) => !snap.initial.has(e));
     if (late.length > 0) {
       lateLeftoversFound = true;
+      if (passed(name)) lateLeftoversUnexplained = true;
       records?.forget(name);
       process.stdout.write(
         `${fmt("test_pool_leftovers_late", { name, outcome: snap.outcome, files: late.join(", ") })}\n`,
@@ -2202,9 +2207,11 @@ async function main(stopState) {
   );
   for (const line of folderReports) process.stderr.write(`${line}\n`);
 
-  // A fault outside every single job leaves no pass to trust.
-  const finalFailed = ranList.some((r) => r.job.finally && !r.passed);
-  const leftovers = lateLeftoversFound || runFolderLeftoversFound || folderReports.length > 0;
+  // A fault no failed job explains may belong to any job, so it leaves no pass to trust. A late file in a failed job's
+  // folder is that job's. A failed closing job checks again next time, since a job that failed has to run again.
+  const jobFailed = ranList.some((r) => !r.job.finally && !r.passed);
+  const finalFailed = !jobFailed && ranList.some((r) => r.job.finally && !r.passed);
+  const leftovers = lateLeftoversUnexplained || runFolderLeftoversFound || folderReports.length > 0;
   if (finalFailed || leftovers || groups.some((group) => !group.passed)) {
     for (const name of results.keys()) records?.forget(name);
   }
