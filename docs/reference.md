@@ -209,7 +209,7 @@ Other tool cards keep their diagnostic details: arguments, the tool's own render
 
 ## Warnings and errors
 
-Pi's warning and error notices and those a package sends with `ctx.ui.notify` appear as cards. An extension error keeps its stack trace below the card. Pi draws a failed model reply separately, so that error can still appear as plain text.
+Pi's warning and error notices and those a package sends with `ctx.ui.notify` appear as cards. An extension error keeps its stack trace below the card. The error below a reply that failed or was cut off is a card too, always shown in full, and Pi's `/bug` hint stays below it as plain text. When a failed reply had asked for tools, Pi shows the error on their cards instead. A reply you cancel keeps Pi's own line.
 
 When a notice has several lines, the first line stays visible. Press Ctrl+O to expand or collapse details with the tool output. In fullscreen mode, click the card to toggle just that notice. A long line that wraps stays visible in full.
 
@@ -224,7 +224,7 @@ The frame uses the theme's warning or error color. The inside mixes 22% of that 
 
 The figure in parentheses is the text's contrast with the inside.
 
-No Pi interface lets a package draw Pi's own notices, so this is the one place pi-midnight reaches past them. It wraps three methods of Pi's interactive mode: `showWarning`, `showError`, and `showExtensionError`. Pi adds the notice first. The card changes only how it looks. pi-midnight edits no Pi file. When a notice is not the shape Pi 1.5.0 gives it, or the theme gives no color, the notice shows as Pi's own text.
+No Pi interface lets a package draw Pi's own notices, so this is the one place pi-midnight reaches past them. It wraps three methods of Pi's interactive mode, `showWarning`, `showError`, and `showExtensionError`, and the `updateContent` method of Pi's assistant message. Pi adds the notice first. The card changes only how it looks. pi-midnight edits no Pi file. When a notice is not the shape Pi 1.5.0 gives it, or the theme gives no color, the notice shows as Pi's own text.
 
 `/reload` and session shutdown take the wrappers off. To return to Pi's own notices, [uninstall the package](#uninstall) and restart Pi. For an npm installation, run `pi remove npm:pi-midnight`. If you also ran `script/setup`, run `script/setup --uninstall` first.
 

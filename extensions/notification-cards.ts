@@ -1,20 +1,29 @@
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import * as sdk from "@earendil-works/pi-coding-agent";
 import type { Component, TuiMouseEvent, TuiMouseEventResult } from "@earendil-works/pi-tui";
-import { colorToRgb, Spacer, stripTerminalSequences, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import {
+  colorToRgb,
+  Spacer,
+  stripTerminalSequences,
+  Text,
+  visibleWidth,
+  wrapTextWithAnsi,
+} from "@earendil-works/pi-tui";
 import { themeVar } from "../lib/activity-colors.mjs";
 import { themeBackground } from "../lib/card-colors.mjs";
 
 // Warning and error cards. Pi prints a warning or an error, its own or a package's from ctx.ui.notify, as one line of
-// colored text, and an error thrown by a package the same way. This draws each as a card: a tint of the warning or
-// error color inside, thin strokes of that color at the cell's edge, and "! Warning:" or "! Error:" before the text.
+// colored text, an error thrown by a package the same way, and the error below a reply that failed or was cut off. This
+// draws each as a card: a tint of the warning or error color inside, thin strokes of that color at the cell's edge, and
+// "! Warning:" or "! Error:" before the text.
 //
 // This is the one place the package reaches past Pi's supported extension interfaces: no interface lets an extension
-// draw Pi's own notices. It wraps three methods of Pi's interactive mode: showWarning, showError and
-// showExtensionError. Each still runs first and adds what it always adds. showWarning and showError add a Spacer and
-// one text component. showExtensionError adds one text component, and a second for the stack when there is one. The
-// wrapper then replaces only the render of the notice's text component; the stack keeps Pi's drawing. It edits no Pi
-// file. When anything differs from that shape, such as in another Pi version, the notice keeps Pi's own text. The wrappers come off at session_shutdown, and a new session start takes off any left by
+// draw Pi's own notices. It wraps three methods of Pi's interactive mode, showWarning, showError and
+// showExtensionError, and updateContent of Pi's assistant-message component. Each still runs first and adds what it
+// always adds. showWarning and showError add a Spacer and one text component. showExtensionError adds one text
+// component, and a second for the stack when there is one. updateContent adds a Spacer and one text line below a reply
+// that failed or was cut off. The wrapper then replaces only the render of the notice's text component; the stack, and
+// the /bug hint Pi adds after a failed reply, keep Pi's drawing. It edits no Pi file. When anything differs from that shape, such as in another Pi version, the notice keeps Pi's own text. The wrappers come off at session_shutdown, and a new session start takes off any left by
 // an earlier instance before it wraps, so a /reload never leaves two.
 //
 // The wrappers go on in session_start, the first handler that has the session's theme. package.json lists this
@@ -139,7 +148,10 @@ function sanitizeText(text: string, maxWidth: number): string {
     .join("");
 }
 
-/** The card's rows for `message` at `width` columns, with `padding` columns of margin at each side. */
+/**
+ * The card's rows for `message` at `width` columns, with `padding` columns of margin at each side. A card that is not
+ * `foldable` shows every line and no arrow.
+ */
 export function cardLines(
   message: string,
   level: Level,
@@ -147,6 +159,7 @@ export function cardLines(
   padding: number,
   theme: Theme,
   expanded = true,
+  foldable = true,
 ): string[] {
   if (width <= 0) return [];
   const { stroke, inside, text } = cardColors(theme, level);
@@ -159,7 +172,7 @@ export function cardLines(
   const inner = outer >= 8 ? outer - 4 : outer;
   const prefix = `! ${level === "error" ? "Error" : "Warning"}: `;
   const collapsible = isCollapsible(message);
-  const showToggle = collapsible && outer >= 8 && inner >= 3;
+  const showToggle = foldable && collapsible && outer >= 8 && inner >= 3;
   const nl = message.indexOf("\n");
   const maxBody = Math.max(1, inner);
   let body: string[];
@@ -282,6 +295,74 @@ export function installNotificationCards(prototype: object | undefined, theme: (
   return state.cleanup;
 }
 
+const ERROR_LINE_OWNER = Symbol.for("pi-midnight.error-line-cards");
+type Turn = { stopReason?: unknown; errorMessage?: unknown; content?: unknown };
+type TurnHost = { contentContainer?: { children?: Component[] }; outputPad?: number };
+type UpdateContent = (this: TurnHost, message: Turn, ...rest: unknown[]) => unknown;
+
+/** The text of the error line Pi adds below a reply that failed or was cut off, or undefined when it adds none. */
+function errorLine(message: Turn): string | undefined {
+  if (message?.stopReason === "length") return "Response was truncated before completion.";
+  if (message?.stopReason !== "error") return undefined;
+  // Pi shows the error of a turn with tool calls on their cards instead.
+  const content = Array.isArray(message.content) ? message.content : [];
+  if (content.some((part) => part?.type === "toolCall")) return undefined;
+  return typeof message.errorMessage === "string" && message.errorMessage ? message.errorMessage : "Unknown error";
+}
+
+/**
+ * Wraps updateContent of Pi's assistant-message component on `prototype`, so the line Pi adds below a reply that
+ * failed or was cut off draws as an error card. Pi's method still runs first and adds what it always adds, a Spacer
+ * and one Text line, each time it draws the message; the wrapper replaces only that line's render. Any other shape
+ * keeps Pi's text. Returns the function that takes the wrapper off.
+ */
+export function installErrorLineCards(prototype: object | undefined, theme: () => Theme | undefined): () => void {
+  if (!prototype || !Object.isExtensible(prototype)) return () => {};
+  const target = prototype as { updateContent?: UpdateContent; [ERROR_LINE_OWNER]?: { cleanup(): void } };
+  if (typeof target.updateContent !== "function" || target.updateContent.length !== 1) return () => {};
+  if (Object.getOwnPropertyDescriptor(target, "updateContent")?.writable !== true) return () => {};
+  // An earlier instance's wrapper comes off first, so Pi's own method is the one wrapped.
+  target[ERROR_LINE_OWNER]?.cleanup();
+  const original = target.updateContent as UpdateContent;
+  let active = true;
+  const wrapped: UpdateContent = function (message, ...rest) {
+    const result = original.call(this, message, ...rest);
+    if (!active) return result;
+    try {
+      const text = errorLine(message);
+      const children = this.contentContainer?.children;
+      if (text === undefined || !children || children.length < 2) return result;
+      const line = children[children.length - 1];
+      if (!(children[children.length - 2] instanceof Spacer) || !(line instanceof Text) || !Object.isExtensible(line))
+        return result;
+      const ownRender = line.render;
+      const pad = this.outputPad ?? 1;
+      line.render = function (width: number) {
+        try {
+          const current = active ? theme() : undefined;
+          return current ? cardLines(text, "error", width, pad, current, true, false) : ownRender.call(this, width);
+        } catch {
+          return ownRender.call(this, width);
+        }
+      };
+    } catch {
+      // Pi's method has already drawn the message. A failure here only leaves Pi's own drawing.
+    }
+    return result;
+  };
+  Object.defineProperty(wrapped, "length", { value: 1 });
+  target.updateContent = wrapped;
+  const state = {
+    cleanup() {
+      active = false;
+      if (target.updateContent === wrapped) target.updateContent = original;
+      if (target[ERROR_LINE_OWNER] === state) delete target[ERROR_LINE_OWNER];
+    },
+  };
+  target[ERROR_LINE_OWNER] = state;
+  return state.cleanup;
+}
+
 export default function notificationCards(pi: ExtensionAPI) {
   let cleanup = () => {};
   pi.on("session_start", (_event, ctx) => {
@@ -289,7 +370,13 @@ export default function notificationCards(pi: ExtensionAPI) {
     cleanup = () => {};
     if (ctx.mode !== "tui" || !ctx.hasUI) return;
     try {
-      cleanup = installNotificationCards((sdk as any).InteractiveMode?.prototype, () => ctx.ui.theme);
+      const notices = installNotificationCards((sdk as any).InteractiveMode?.prototype, () => ctx.ui.theme);
+      cleanup = notices;
+      const errorLines = installErrorLineCards((sdk as any).AssistantMessageComponent?.prototype, () => ctx.ui.theme);
+      cleanup = () => {
+        notices();
+        errorLines();
+      };
     } catch {
       // Pi's own notices stay as they are.
     }

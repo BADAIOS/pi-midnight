@@ -14,7 +14,7 @@ This package supplies the `Midnight` and `Zenith` themes, status and model lines
 
 Use Pi's supported extension interfaces. For example, set the status line with `ctx.ui.setFooter`, the title with `ctx.ui.setTitle` and the editor with `ctx.ui.setEditorComponent`. Use `ctx.getContextUsage` for the meter and `getLanguageFromPath` and `highlightCode` for highlighted file cards. If no supported interface exists, keep Pi's own display and describe the limitation.
 
-One intentional exception: `extensions/notification-cards.ts` wraps `showWarning`, `showError`, and `showExtensionError` on Pi's `InteractiveMode.prototype` to draw warnings and errors as cards. It edits no Pi file, takes the wrappers off at `session_shutdown` and before a new instance wraps, and falls back to Pi's own text whenever the methods or the notice they add differ from the shape it expects. Keep every fallback, and add no other reach past Pi's supported interfaces.
+One intentional exception: `extensions/notification-cards.ts` wraps `showWarning`, `showError`, and `showExtensionError` on Pi's `InteractiveMode.prototype`, and `updateContent` on Pi's `AssistantMessageComponent.prototype` for the error below a failed or cut-off reply, to draw warnings and errors as cards. It edits no Pi file, takes the wrappers off at `session_shutdown` and before a new instance wraps, and falls back to Pi's own text whenever the methods or the notice they add differ from the shape it expects. Keep every fallback, and add no other reach past Pi's supported interfaces.
 
 Leave `mcp_servers_change` unhandled. Handling it would make this package responsible for connecting MCP servers, and that is the job of Pi's built-in MCP support.
 
