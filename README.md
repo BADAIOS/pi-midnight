@@ -8,7 +8,7 @@ pi-midnight replaces [Pi](https://pi.dev)'s standard footer with a model line an
 
 - macOS or Linux.
 - [Pi](https://pi.dev) 1.5.0 or later.
-- Node 20 or later and npm.
+- Node 22.19 or later, which Pi needs, and npm.
 - Git to clone the repository, or [a source archive](#install-without-cloning). Showing the branch on the status line requires Git 2.11 or later.
 
 ## Install
@@ -47,7 +47,7 @@ Run setup commands from the folder you cloned or extracted. pi-midnight adds no 
 | `script/setup --restore-vscode` | Restores the VS Code settings that setup or Pi changed |
 | `script/setup --uninstall` | Undoes setup's changes without [removing the npm package](#uninstall) |
 | `script/setup --uninstall --keep-settings` | Undoes setup's changes but keeps `pi-midnight.json` |
-| [`pi-midnight-usage --write`](docs/reference.md#pi-midnight-usage) | Saves one ChatGPT usage reading from Codex (run `bin/pi-midnight-usage --write` in a checkout, or `~/.pi/agent/npm/node_modules/.bin/pi-midnight-usage --write` after `pi install npm:pi-midnight`) |
+| [`pi-midnight-usage --write`](docs/reference.md#pi-midnight-usage) | Saves one ChatGPT usage reading from Codex. [Find the command](docs/reference.md#pi-midnight-usage) for your kind of installation |
 | Ctrl+O | Expands or collapses tool output |
 
 To change folder labels, status colors or tool displays, edit [pi-midnight.json](docs/settings.md#pi-midnightjson), then run `/reload` in Pi. If you edit [label or card colors](docs/settings.md#activity-colors), run `script/setup` first.
@@ -74,7 +74,7 @@ For help, run `script/setup --check`. If you open an issue, include your Pi vers
 
 ## Run the tests
 
-Use a Git checkout with Git on your `PATH`, Node 22.19 or later and Python 3.9 or later.
+Use a Git checkout with Git on your `PATH`, Node 22.19 or later and Python 3.9 or later. The checks look for Pi in the global npm folder. If yours is elsewhere, [name its folder](docs/reference.md#tests).
 
 ```sh
 script/test               # checks and unit tests

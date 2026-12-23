@@ -241,6 +241,8 @@ A command box's rows each start with the margin, `▌`, and a space. The first r
 
 ## pi-midnight-usage
 
+In a checkout, the command is `bin/pi-midnight-usage`. After `pi install npm:pi-midnight`, it is `npm/node_modules/.bin/pi-midnight-usage` in Pi's agent folder, which is `~/.pi/agent` by default.
+
 `bin/pi-midnight-usage --write` takes one ChatGPT usage reading from the Codex command-line program and writes the [ChatGPT usage file](for-package-authors.md#chatgpt-usage-file). It is for when no Pi session is open: a session writes the file itself. If Pi already has the npm package, the scheduled job runs that package's command even when you run setup from a separate checkout.
 
 It reads through the Codex program only, never through Pi's sign-ins. It shares the five-minute reading window and lock with Pi sessions, so a run inside the window reuses the last reading instead of asking ChatGPT again. While a session also has Pi's "OpenAI Codex" sign-in active, the session and the command keep separate windows. No Pi sign-in proves whose figures a command reading is, so the file it writes has no `account`.
