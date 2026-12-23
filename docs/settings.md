@@ -97,10 +97,18 @@ Setup asks about settings that differ. With `--reconfigure`, it also revisits se
 |---|---|---|---|
 | Terminal colors | `vscode.terminalColors` | A black terminal for `Midnight` or a white one for `Zenith`, with matching text, 16 shell colors, and cursor and selection colors from `label.color`. Setup sets `terminal.integrated.minimumContrastRatio` to `1` so VS Code leaves those colors alone. | Yes |
 | Terminal font | `vscode.font` | `terminal.integrated.fontFamily`, to JetBrains Mono. Setup asks macOS whether it can use the font. If the font is missing, setup installs it with `brew install --cask font-jetbrains-mono` only when Homebrew confirms the font package is absent. If the files exist but macOS cannot use the font, setup and `--check` point to Font Book. Setup does not install a second copy. | Yes |
-| Terminal box drawing | `vscode.glyphs` | Offered only when `terminal.integrated.gpuAcceleration` is `"off"` or `terminal.integrated.customGlyphs` is `false`. Sets whichever is disabled to `"auto"` or `true` so VS Code draws seamless user-message brackets and box lines itself. | No |
+| Terminal box drawing | `vscode.glyphs` | Offered only when `terminal.integrated.gpuAcceleration` is `"off"` or `terminal.integrated.customGlyphs` is `false`. Sets whichever is disabled to `"auto"` or `true` so VS Code draws seamless user-message brackets and box lines itself. | Yes |
 | Window colors | `vscode.window` | `Midnight` uses black surfaces and dark gray borders. `Zenith` selects VS Code's built-in `Light Modern` theme for syntax and controls, with a white editor and light gray side bar and tabs. Both take their accents from `label.color` (amber by default, adjusted for readability in `Zenith`). | No |
 | Terminal tab title | `vscode.tabTitle` | `terminal.integrated.tabs.title`, to `"${sequence}"`, so VS Code shows the session name in its terminal side panel. Setup shows the current value before asking. | No |
 
 After a change, setup prints a line such as `Changed 21 VS Code settings for the terminal colors in <file>. Run script/setup --restore-vscode to put your previous VS Code settings back.` If you answer no, setup remembers. `script/setup --reconfigure` asks again, and a no there puts that group back. `script/setup --check` names every setting each group would change, or has changed.
 
-`script/setup --restore-vscode` puts every VS Code setting setup changed back to its earlier value, and removes the ones that were not there. A setting you changed yourself since keeps your value, and setup names it. Setup does not offer these settings again unless you run `script/setup --reconfigure`.
+`script/setup --restore-vscode` puts every VS Code setting that setup or Pi changed back to its earlier value, and removes the ones that were not there. A setting you changed yourself since keeps your value, and setup names it. Setup does not offer these settings again unless you run `script/setup --reconfigure`.
+
+### The question inside Pi
+
+Updating the package does not run setup, so Pi asks about terminal GPU acceleration too. It asks when it starts in a VS Code terminal and `terminal.integrated.gpuAcceleration` is `"off"`. Yes makes the terminal box drawing change in the table above. VS Code redraws the brackets at once, and `script/setup --restore-vscode` puts your earlier value back.
+
+Pi asks once. No, or Esc, is remembered. So is an answer you gave in setup, and Pi does not ask again if you turn the setting off after a yes. `script/setup --reconfigure` still asks. If Pi ends before you answer, it asks at the next start.
+
+Pi does not ask over SSH, because the settings file is on your own computer. It does not ask in VS Code Insiders or in another editor built on VS Code, because each keeps its settings in a different file. To be asked there, set `PI_MIDNIGHT_VSCODE_SETTINGS` to that file's path.

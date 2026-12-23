@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- Ask once inside Pi to turn on VS Code's terminal GPU acceleration when it is `"off"`, which leaves gaps in the brackets beside your messages. An update alone now reaches people who never rerun `script/setup`.
+- Turn on terminal GPU acceleration and custom glyphs when you press Enter at that question in `script/setup`. Enter used to leave them off.
+
 ## [1.1.0] - 2026-12-22
 
 - Add Linux support alongside macOS and run the installed integration tests on Linux in CI.

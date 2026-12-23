@@ -44,7 +44,7 @@ Run setup commands from the folder you cloned or extracted. pi-midnight adds no 
 | `script/setup --answers FILE` | Reads [setup choices](docs/settings.md#answers-file) from a JSON file |
 | `script/setup --check` | Checks the installation and reports differences without changing anything |
 | `script/setup --restore-pi-theme` | Restores your previous Pi theme if Midnight or Zenith is still selected |
-| `script/setup --restore-vscode` | Restores the VS Code settings that setup changed |
+| `script/setup --restore-vscode` | Restores the VS Code settings that setup or Pi changed |
 | `script/setup --uninstall` | Undoes setup's changes without [removing the npm package](#uninstall) |
 | `script/setup --uninstall --keep-settings` | Undoes setup's changes but keeps `pi-midnight.json` |
 | [`pi-midnight-usage --write`](docs/reference.md#pi-midnight-usage) | Saves one ChatGPT usage reading from Codex (use `bin/pi-midnight-usage --write` in a checkout) |
@@ -61,6 +61,8 @@ The [model line](docs/reference.md#model-line) shows the provider and how you're
 For ChatGPT, run `/login openai-codex` in Pi and select a model tagged `[openai-codex]`. One sign-in covers chat and usage. If you already use `/login openai`, you can get usage figures from the signed-in Codex command-line program instead. [Check which account supplies the figures](docs/reference.md#usage-figures).
 
 ### Get help
+
+If the brackets beside your messages look broken in VS Code, set `terminal.integrated.gpuAcceleration` to `"auto"` in VS Code's settings. Pi [asks once](docs/settings.md#the-question-inside-pi) to do this for you, but it can't see the setting over a remote connection.
 
 For help, run `script/setup --check`. If you open an issue, include your Pi version, terminal, theme and steps to reproduce the problem. Replace private paths and text with examples.
 
@@ -91,6 +93,10 @@ script/setup --uninstall
 
 This unregisters a checkout, restores your previous theme and VS Code settings, preserves later edits and removes JetBrains Mono if setup installed it. Add `--keep-settings` to keep `pi-midnight.json`.
 
-If you installed via npm, run `pi remove npm:pi-midnight` after undoing setup. If you used npm alone, run only that removal command. Restart Pi.
+If you installed via npm, run `pi remove npm:pi-midnight` after undoing setup.
+
+If you used npm alone and never ran setup, run only that removal command. If you let Pi turn on VS Code's terminal GPU acceleration, also set `terminal.integrated.gpuAcceleration` back to `"off"` yourself.
+
+Restart Pi when you're done.
 
 If [uninstall](docs/reference.md#uninstall) reports a change it couldn't undo, fix the cause and run it again.

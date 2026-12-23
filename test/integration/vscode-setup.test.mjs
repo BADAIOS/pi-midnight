@@ -8,6 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import * as vs from "../../lib/vscode.mjs";
+import { answerGpuQuestion } from "../../lib/vscode-question.mjs";
 import { coreTextEnv } from "../helpers/coretext.mjs";
 import { tempDir } from "../helpers/temp-dir.mjs";
 
@@ -507,4 +508,23 @@ sys.exit(proc.returncode)
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /dark gray borders and blue accents\./);
   assert.doesNotMatch(r.stdout, /dark gray borders and red accents\./);
+});
+
+test("--restore-vscode and --uninstall undo a yes given inside Pi byte for byte, with or without earlier changes", (t) => {
+  const gpuOff = FIXTURE.replace("5000,", '5000,\n    "terminal.integrated.gpuAcceleration": "off",');
+  for (const earlier of [false, true])
+    for (const undo of ["--restore-vscode", "--uninstall"]) {
+      const f = fresh(gpuOff);
+      t.after(f.done);
+      if (earlier) {
+        const setup = f.answer({ terminalColors: true, font: false });
+        assert.equal(setup.status, 0, setup.out);
+      }
+      const before = f.text();
+      answerGpuQuestion(true, { PI_CODING_AGENT_DIR: join(f.base, "agent"), PI_MIDNIGHT_VSCODE_SETTINGS: f.path });
+      assert.deepEqual(changed(before, f.text()), ["terminal.integrated.gpuAcceleration"]);
+      const undone = f.run(undo);
+      assert.equal(undone.status, 0, undone.out);
+      assert.equal(f.text(), gpuOff, `${undo}, earlier changes: ${earlier}`);
+    }
 });

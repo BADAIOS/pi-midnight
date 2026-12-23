@@ -72,7 +72,8 @@
       "./extensions/theme.ts",
       "./extensions/terminal-cards.ts",
       "./extensions/command-card.ts",
-      "./extensions/usage.ts"
+      "./extensions/usage.ts",
+      "./extensions/vscode-gpu.ts"
     ],
     "themes": [
       "./themes"
