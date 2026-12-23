@@ -19,7 +19,7 @@ cd pi-midnight
 script/setup
 ```
 
-Press Enter to keep the defaults (Midnight, your login name, and amber), or pick Zenith and your own label and accent color. Setup reuses an existing npm installation. Otherwise, Pi loads the package from this folder, so keep it in place.
+Press Enter to keep the defaults (Midnight, your login name, and amber), or pick Zenith and your own label and accent color. If you already ran `pi install npm:pi-midnight`, setup keeps that installation. Otherwise, Pi loads the package from this folder, so keep it in place.
 
 Setup asks before changing [VS Code colors, font, box drawing or terminal titles](docs/settings.md#vs-code-settings). For the optional JetBrains Mono font, setup can use Homebrew on macOS. If you use Codex, setup may also offer to [refresh usage while Pi is closed](docs/reference.md#the-scheduled-refresh).
 
@@ -47,7 +47,7 @@ Run setup commands from the folder you cloned or extracted. pi-midnight adds no 
 | `script/setup --restore-vscode` | Restores the VS Code settings that setup or Pi changed |
 | `script/setup --uninstall` | Undoes setup's changes without [removing the npm package](#uninstall) |
 | `script/setup --uninstall --keep-settings` | Undoes setup's changes but keeps `pi-midnight.json` |
-| [`pi-midnight-usage --write`](docs/reference.md#pi-midnight-usage) | Saves one ChatGPT usage reading from Codex (use `bin/pi-midnight-usage --write` in a checkout) |
+| [`pi-midnight-usage --write`](docs/reference.md#pi-midnight-usage) | Saves one ChatGPT usage reading from Codex (run `bin/pi-midnight-usage --write` in a checkout, or `~/.pi/agent/npm/node_modules/.bin/pi-midnight-usage --write` after `pi install npm:pi-midnight`) |
 | Ctrl+O | Expands or collapses tool output |
 
 To change folder labels, status colors or tool displays, edit [pi-midnight.json](docs/settings.md#pi-midnightjson), then run `/reload` in Pi. If you edit [label or card colors](docs/settings.md#activity-colors), run `script/setup` first.

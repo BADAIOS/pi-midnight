@@ -1,6 +1,6 @@
 # Settings
 
-pi-midnight keeps your choices in `pi-midnight.json` in Pi's agent folder. That folder is `~/.pi/agent` by default, or the folder that `PI_CODING_AGENT_DIR` names when it is set. Setup writes the file from your answers. You can also write or edit it yourself. After editing colors, follow the [theme update instructions](#activity-colors). For other changes, run `/reload` in Pi.
+pi-midnight keeps your choices in `pi-midnight.json` in Pi's agent folder. That folder is `~/.pi/agent` by default, or the folder that `PI_CODING_AGENT_DIR` names when it is set. Setup writes the file from your answers. You can also write or edit it yourself. After editing `theme` or `usageRefreshMinutes`, run `script/setup`. After editing colors, follow the [theme update instructions](#activity-colors). For other changes, run `/reload` in Pi.
 
 ## pi-midnight.json
 
@@ -10,7 +10,7 @@ pi-midnight keeps your choices in `pi-midnight.json` in Pi's agent folder. That 
 | `label.text` | The short name that starts the status line | Your login name, as the system reports it | Yes |
 | `label.color` | Your accent color, such as `#FF0033`. It colors the label on the status line, headings in replies, the labels of the packages whose [activity color](for-package-authors.md#activity-colors) is `label`, the bracket beside your own messages, and optional VS Code accents | Amber `#FFB347` | Yes |
 | `folders` | A list of `{ "path", "text", "color" }`: a label and color for a folder and every folder below it | No folder labels | No |
-| `keepStatusColors` | Status keys for extensions whose text should keep its original colors | Other extensions' status text appears in gray. Context meters keep their own colors. | No |
+| `keepStatusColors` | Status keys for extensions whose text should keep its original colors. Other extensions' status text appears in gray. Context meters keep their own colors. | None | No |
 | `keepToolDisplays` | Tool names that keep their own display instead of a card | None | No |
 | `activityColors` | A map from a package's npm name to a label color for its cards, such as `#168A7A` | None | No |
 | `localProviders` | A map from a provider id to `true` or `false`. `true` treats the provider as local unless a usage snapshot or OAuth sign-in applies, and `false` turns off automatic local detection for that provider | Automatic detection for zero-cost models on a local, LAN, or tailnet server | No |

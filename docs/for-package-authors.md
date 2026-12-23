@@ -327,7 +327,7 @@ A complete snapshot:
 | `rows[].kind` | `allowance` for a usage window. Other kinds are not shown as windows. |
 | `rows[].windowMinutes` | `300` shows as `5 Hour` and `10080` as `Week`. Other lengths are not shown. The model line shows each window a snapshot reports with a figure. |
 | `rows[].usedPercent` | 0 to 100. pi-midnight shows what is left. A row without a number in this range is left out. |
-| `rows[].resetState` | `known` with `resetAt`, `unreported`, or `invalid`. Without a known `resetAt`, the figure shows with no reset time. A row whose `resetAt` has passed is left out until a newer snapshot arrives. |
+| `rows[].resetState` | `known` with `resetAt`, `unreported`, or `invalid`. Without a known `resetAt`, the figure shows with no reset time. When the row chosen for a window has a `resetAt` that has passed, pi-midnight leaves the whole window out until a newer snapshot arrives. |
 | `rows[].models` | Optional. The model ids the row applies to. A row with `models` counts only when the list includes the snapshot's `model`. A row without it applies to every model. |
 | `rows[].scope` | Optional. A short label for a row that is one model's own allowance, such as `example-model`. See [A model's own allowance](#a-models-own-allowance). |
 
