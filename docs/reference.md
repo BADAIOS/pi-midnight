@@ -269,7 +269,7 @@ Setup reinstalls a job it installed before, so a changed interval takes effect. 
 
 Setup records the interval it asked for as pending. The interval becomes the confirmed one only when the scheduler reports the job running after the install. Setup asks launchd with `launchctl print` whether it has the job loaded, or systemd with `systemctl --user show` whether the timer is active. It builds that query from the platform and the job's name, never from the install record.
 
-`script/setup --check` reports the confirmed interval. While a new one is pending, it says the current interval is unknown, and reports the last confirmed interval when there is one. It fails when a job file is missing or cannot be inspected, when the job is not loaded (macOS) or not active (Linux), or when the scheduler cannot say. It also fails while a timer is starting or stopping, because its state is not settled yet. The check reports the schedule, not whether runs succeed. With `codexUsageFile` set to `false`, the check says the job is scheduled but its runs write no file.
+`script/setup --check` reports the confirmed interval. While a new one is pending, it says the current interval is unknown, and reports the last confirmed interval when there is one. It fails when a job file is missing or cannot be inspected, when the job is not loaded (macOS) or not active (Linux), or when the scheduler cannot say. It also fails while a timer is starting or stopping. The check reports the schedule, not whether runs succeed. With `codexUsageFile` set to `false`, the check says the job is scheduled but its runs write no file.
 
 ## Uninstall
 
