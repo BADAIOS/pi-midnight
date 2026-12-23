@@ -111,4 +111,4 @@ Updating the package does not run setup, so Pi asks about terminal GPU accelerat
 
 Pi asks once. No, or Esc, is remembered. So is an answer you gave in setup, and Pi does not ask again if you turn the setting off after a yes. `script/setup --reconfigure` still asks. If Pi ends before you answer, it asks at the next start.
 
-Pi does not ask over SSH, because the settings file is on your own computer. It does not ask in VS Code Insiders or in another editor built on VS Code, because each keeps its settings in a different file. On Linux, Pi recognizes VS Code by its built-in Git support and does not ask when that is turned off. To be asked anywhere else, set `PI_MIDNIGHT_VSCODE_SETTINGS` to that file's path.
+Pi does not ask over SSH, because the settings file is on your own computer. It does not ask in VS Code Insiders or in another editor built on VS Code, because each keeps its settings in a different file. On Linux, Pi recognizes VS Code by its built-in Git support and does not ask when that is turned off. To be asked in one of those editors, set `PI_MIDNIGHT_VSCODE_SETTINGS` to the path of its settings file.
