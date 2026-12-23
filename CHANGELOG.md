@@ -1,9 +1,9 @@
 # Changelog
 
-## [Unreleased]
+## [1.2.0] - 2026-12-22
 
-- Ask once inside Pi to turn on VS Code's terminal GPU acceleration when it is `"off"`, which leaves gaps in the brackets beside your messages. An update alone now reaches people who never rerun `script/setup`.
-- Turn on terminal GPU acceleration and custom glyphs when you press Enter at that question in `script/setup`. Enter used to leave them off.
+- Pi now asks once to turn on VS Code's terminal GPU acceleration when it is `"off"`, which fixes gaps in the brackets beside your messages. If you say no, Pi doesn't ask again. `script/setup --restore-vscode` puts back a change you accept.
+- In `script/setup`, pressing Enter at the terminal box-drawing question now turns on GPU acceleration and custom glyphs. It used to leave them off.
 
 ## [1.1.0] - 2026-12-22
 
