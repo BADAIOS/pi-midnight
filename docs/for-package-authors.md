@@ -249,6 +249,7 @@ After each pass's last lookup, `identify` requires the same `modelRegistry`, pro
 
 - **Source key.** What a collection reads, and so its cache record and lock: the xAI token for Grok, or the Codex program's path and the account from Pi's OpenAI Codex sign-in for ChatGPT. Both of Pi's ChatGPT sign-ins of one account share it.
 - **Binding.** Whose reading it is: the reader, the provider, the account the sign-in's token names (or the token), and the source key. `readUsage` checks the binding again after the read. If it changed, the result has `status: "unavailable"`.
+- **Sign-in problems.** When the Codex program's ChatGPT sign-in does not work and no other source gives figures, the result's `reason` is the exported `CODEX_SIGN_IN_EXPIRED` or `CODEX_SIGN_IN_MISSING`.
 - **Collection.** The reader uses the Codex program's figures if it reports an account and Pi's OpenAI Codex sign-in does not contradict it. Otherwise the reader tries Pi's OpenAI Codex sign-in for the same source key. If that fails, it can still use the program's figures without proof of the account.
 - **Proof.** `accountProof` compares the account a reading came from with the account the caller's token names: `proven` when they match, `refused` when both are known and differ, `unproven` otherwise. A Grok reading is always proven. `presentReading` turns a refused reading into an unavailable one.
 - **Codex helper.** The helper is `codex app-server`. A `/bin/sh` keeper leads the helper's process group. Only the keeper signals that group. Once the reading has an outcome, the reader requests shutdown through the keeper's control pipe. The keeper sends SIGTERM to its group. The reader closes the pipe when the keeper reports that the helper exited or after `KILL_GRACE_MS`, whichever comes first. Closing the pipe tells the keeper to send SIGKILL to its group, including itself.
@@ -327,7 +328,7 @@ A complete snapshot:
 | `rows[].kind` | `allowance` for a usage window. Other kinds are not shown as windows. |
 | `rows[].windowMinutes` | `300` shows as `5 Hour` and `10080` as `Week`. Other lengths are not shown. The model line shows each window a snapshot reports with a figure. |
 | `rows[].usedPercent` | 0 to 100. pi-midnight shows what is left. A row without a number in this range is left out. |
-| `rows[].resetState` | `known` with `resetAt`, `unreported`, or `invalid`. Without a known `resetAt`, the figure shows with no reset time. A row whose `resetAt` has passed is left out until a newer snapshot arrives. |
+| `rows[].resetState` | `known` with `resetAt`, `unreported`, or `invalid`. Without a known `resetAt`, the figure shows with no reset time. When the row chosen for a window has a `resetAt` that has passed, pi-midnight leaves the whole window out until a newer snapshot arrives. |
 | `rows[].models` | Optional. The model ids the row applies to. A row with `models` counts only when the list includes the snapshot's `model`. A row without it applies to every model. |
 | `rows[].scope` | Optional. A short label for a row that is one model's own allowance, such as `example-model`. See [A model's own allowance](#a-models-own-allowance). |
 

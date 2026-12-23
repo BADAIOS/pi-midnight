@@ -56,6 +56,20 @@ ${script}
   return { dir, bin, program, received, pid, startedPid, remove: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
+/**
+ * The program's error answers when its sign-in does not work, in their real shape from codex-cli 0.172.0. The first is
+ * ChatGPT's refusal of an expired token, as the program passes it on.
+ */
+export const SIGN_IN_ERRORS = {
+  expired: {
+    code: -32603,
+    message:
+      'failed to fetch codex rate limits: GET https://chatgpt.com/backend-api/wham/usage failed: 401 Unauthorized; content-type=text/plain; body={\n  "error": {\n    "message": "Your authentication token has expired. Please try refreshing it.",\n    "type": "invalid_request_error",\n    "code": "token_expired",\n    "param": null\n  },\n  "status": 401\n}',
+  },
+  missing: { code: -32600, message: "codex account authentication required to read rate limits" },
+  keyOnly: { code: -32600, message: "chatgpt authentication required to read rate limits" },
+};
+
 /** A stand-in that answers initialize, then answers account/rateLimits/read with `reply`. */
 export const speaking = (reply, before = "") =>
   standIn(`

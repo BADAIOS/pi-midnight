@@ -24,7 +24,7 @@ import {
   SCHEMA,
   startLookup,
 } from "../../lib/usage-readers.mjs";
-import { speaking, standIn } from "../helpers/codex-stand-in.mjs";
+import { SIGN_IN_ERRORS, speaking, standIn } from "../helpers/codex-stand-in.mjs";
 import { exited, waitForExit } from "../helpers/processes.mjs";
 import { tempDir } from "../helpers/temp-dir.mjs";
 
@@ -144,6 +144,70 @@ setInterval(() => {}, 1000);`);
   } finally {
     init.remove();
   }
+});
+
+test("a sign-in that does not work is told apart from other errors, and none of the program's text is passed on", async () => {
+  for (const [error, reason] of /** @type {[any, string | undefined][]} */ ([
+    [SIGN_IN_ERRORS.expired, "Codex's ChatGPT sign-in has expired"],
+    [SIGN_IN_ERRORS.missing, "Codex has no ChatGPT sign-in"],
+    [SIGN_IN_ERRORS.keyOnly, "Codex has no ChatGPT sign-in"],
+    [{ code: -32603, message: "failed to fetch codex rate limits: 503 Service Unavailable" }, undefined],
+    [{ code: -32603 }, undefined],
+  ])) {
+    const s = speaking({ id: 2, error });
+    await assert.rejects(readCodexProgram({ command: s.program }), (/** @type {any} */ thrown) => {
+      assert.equal(thrown.message, "Codex program reading unavailable");
+      assert.equal(thrown.reason, reason, JSON.stringify(error));
+      return true;
+    });
+    s.remove();
+  }
+});
+
+test("Pi says once that Codex's sign-in has expired, and nothing when the program fails otherwise or Pi has another source", async () => {
+  /** @param {any} error @param {any} [how] */
+  const session = async (error, { legacy = false, fetcher = undefined } = {}) => {
+    const s = speaking({ id: 2, error });
+    const cacheDir = tempDir("codex-cache-");
+    const notices = [];
+    const events = [];
+    let clock = Date.now();
+    const controller = createUsageController(
+      { events: { emit: (_name, value) => events.push(value) } },
+      {
+        cacheDir,
+        codexUsageFile: null,
+        now: () => clock,
+        findProgram: () => s.program,
+        ...(fetcher ? { fetch: fetcher } : {}),
+      },
+    );
+    const ctx = { ...ctxFor("openai", { legacy }), ui: { notify: (text, level) => notices.push(`${level}: ${text}`) } };
+    controller.select(ctx);
+    const settled = () => events.filter((e) => e.status !== "loading").length;
+    for (let i = 0; i < 200 && !settled(); i++) await new Promise((r) => setTimeout(r, 20));
+    // A second read, after the shared window, fails the same way.
+    clock += 400_000;
+    await controller.refresh();
+    controller.dispose();
+    s.remove();
+    return { notices, events };
+  };
+  const expired = await session(SIGN_IN_ERRORS.expired);
+  assert.equal(expired.notices.length, 1);
+  assert.match(expired.notices[0], /^warning: .*expired.*codex login/);
+  assert.equal(expired.events.at(-1).status, "unavailable");
+  assert.deepEqual((await session(SIGN_IN_ERRORS.missing)).notices, [], "a Codex used without ChatGPT is not a fault");
+  assert.deepEqual((await session({ code: -32603, message: "503" })).notices, []);
+  const figures = async () =>
+    new Response(
+      JSON.stringify({
+        rate_limit: { primary_window: { used_percent: 12, limit_window_seconds: 18_000, reset_at: 1_900_000_000 } },
+      }),
+    );
+  const covered = await session(SIGN_IN_ERRORS.expired, { legacy: true, fetcher: figures });
+  assert.equal(covered.events.at(-1).status, "available", "Pi's own sign-in supplied the figures");
+  assert.deepEqual(covered.notices, []);
 });
 
 test("no answer in time rejects, and a helper that ignores TERM is killed", async (t) => {

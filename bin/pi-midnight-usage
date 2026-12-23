@@ -11,6 +11,8 @@ const say = (/** @type {string} */ key, /** @type {Record<string, string>} */ fi
 const LINE = {
   written: "usageWritten",
   busy: "usageBusy",
+  "sign-in-expired": "usageSignInExpired",
+  "no-sign-in": "usageNoSignIn",
   unavailable: "usageUnavailable",
   "no-program": "usageNoProgram",
   off: "usageOff",

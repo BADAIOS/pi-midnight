@@ -934,7 +934,7 @@ function childStdio(resultsFd) {
 
 function resolveWorkerBudget(repoRoot, stdio) {
   const cpuCount = typeof availableParallelism === "function" ? availableParallelism() : cpus().length;
-  const leaseRaw = process.env.FLEET_CONTROL_LEASE_CORES || "";
+  const leaseRaw = process.env.TEST_LEASE_CORES || "";
   const hasValidLease = /^[1-9][0-9]{0,8}$/.test(leaseRaw);
   const leasedCores = hasValidLease ? Number(leaseRaw) : Math.max(1, cpuCount - 1);
 
@@ -1868,7 +1868,7 @@ async function main(stopState) {
       };
       if (job.slots > 1) {
         // Without a lease, a job that may use every slot keeps its own runner's default.
-        if (leased || effectiveSlots < workerLimit) env.FLEET_CONTROL_LEASE_CORES = String(effectiveSlots);
+        if (leased || effectiveSlots < workerLimit) env.TEST_LEASE_CORES = String(effectiveSlots);
         if (!Object.hasOwn(job.env, "TEST_FILES_PER_CORE")) {
           delete env.TEST_FILES_PER_CORE;
         }

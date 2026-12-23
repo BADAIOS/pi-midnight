@@ -19,12 +19,13 @@ import { fileURLToPath } from "node:url";
 import {
   codexUsageFilePath,
   codexUsageRecord,
+  lastCodexProblem,
   refreshCodexUsageFile,
   writeCodexUsageFile,
 } from "../../lib/codex-usage-file.mjs";
 import { validateSettings } from "../../lib/settings.mjs";
 import { createUsageController, normalizeChatgptQuota } from "../../lib/usage-readers.mjs";
-import { speaking } from "../helpers/codex-stand-in.mjs";
+import { SIGN_IN_ERRORS, speaking } from "../helpers/codex-stand-in.mjs";
 import { tempDir } from "../helpers/temp-dir.mjs";
 
 const OBSERVED = 1_800_000_000_000;
@@ -347,6 +348,64 @@ test("pi-midnight-usage --write reads the Codex program and writes the file, wit
   assert.equal(written.schema, "pi-openai-codex.usage.v1");
   assert.equal(written.rows[0].usedPercent, 21);
   assert.equal(statSync(path).mode & 0o777, 0o600);
+});
+
+test("a Codex sign-in that does not work is named, with what to run, and the last good file stays", () => {
+  for (const [error, outcome, words] of /** @type {[any, string, RegExp][]} */ ([
+    [SIGN_IN_ERRORS.expired, "sign-in-expired", /sign-in has expired.*codex login/s],
+    [SIGN_IN_ERRORS.missing, "no-sign-in", /not signed in.*codex login/s],
+  ])) {
+    const program = speaking({ id: 2, error });
+    const { home, env } = cleanHome(program.bin);
+    const path = join(home, "state", "pi-midnight", "openai-codex-usage.json");
+    writeCodexUsageFile(codexUsageRecord(reading()), path);
+    const before = readFileSync(path, "utf8");
+    const first = run(["--write", "--json"], env);
+    assert.equal(first.status, 1);
+    assert.deepEqual(JSON.parse(first.stdout), { outcome, path });
+    // The next run falls in the same five-minute window, asks Codex nothing, and still knows why.
+    const plain = run(["--write"], env);
+    assert.equal(plain.status, 1);
+    assert.match(plain.stderr, words);
+    assert.doesNotMatch(first.stdout + plain.stderr, /token_expired|401|chatgpt\.com/);
+    assert.equal(program.received().filter((m) => m.id === 2).length, 1);
+    assert.equal(readFileSync(path, "utf8"), before);
+  }
+});
+
+test("the last reading's sign-in problem can be asked for later, and a good reading clears it", async () => {
+  const dir = tempDir("codex-usage-");
+  let instant = OBSERVED;
+  /** @type {any} */
+  let failure = Object.assign(new Error("x"), { reason: "Codex's ChatGPT sign-in has expired" });
+  const options = {
+    path: join(dir, "usage.json"),
+    cacheDir: join(dir, "cache"),
+    now: () => instant,
+    findProgram: () => "/opt/example/bin/codex",
+    read: async () => {
+      if (failure) throw failure;
+      return programReply;
+    },
+  };
+  assert.equal(lastCodexProblem(options), undefined, "no reading yet");
+  await refreshCodexUsageFile(options);
+  assert.equal(lastCodexProblem(options), "sign-in-expired");
+  assert.equal(lastCodexProblem({ ...options, findProgram: () => "/opt/other/codex" }), undefined);
+  assert.equal(lastCodexProblem({ ...options, findProgram: () => undefined }), undefined);
+  failure = undefined;
+  instant += 400_000;
+  assert.equal((await refreshCodexUsageFile(options)).outcome, "written");
+  assert.equal(lastCodexProblem(options), undefined);
+  // A sign-in that expires after a good reading is still named.
+  failure = Object.assign(new Error("x"), { reason: "Codex's ChatGPT sign-in has expired" });
+  instant += 400_000;
+  assert.equal((await refreshCodexUsageFile(options)).outcome, "sign-in-expired");
+  assert.equal(lastCodexProblem(options), "sign-in-expired");
+  failure = new Error("another fault");
+  instant += 400_000;
+  assert.equal((await refreshCodexUsageFile(options)).outcome, "unavailable");
+  assert.equal(lastCodexProblem(options), undefined);
 });
 
 test("pi-midnight-usage says what it needs: no program exits 1, an unknown option exits 2, --help exits 0", () => {

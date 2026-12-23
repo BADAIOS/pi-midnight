@@ -28,7 +28,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, stripVTControlCharacters } from "node:util";
-import { codexUsageFilePath } from "../lib/codex-usage-file.mjs";
+import { codexUsageFilePath, lastCodexProblem } from "../lib/codex-usage-file.mjs";
 import {
   agentDir,
   DEFAULT_LABEL_COLOR,
@@ -1070,6 +1070,9 @@ function check({ settingsRequired = true } = {}) {
       if (job.minutes !== null && job.pendingMinutes === null && wanted !== job.minutes)
         report.push(message("refreshCheckSettingDiffers", { wanted, interval: refreshInterval(job.minutes) }));
       if (codexUsageFilePath(loaded.settings) === null) report.push(message("refreshCheckFileOff"));
+      const problem = lastCodexProblem();
+      if (problem)
+        report.push(message(problem === "no-sign-in" ? "refreshCheckNoSignIn" : "refreshCheckSignInExpired"));
     }
   }
   const where = loaded.found ? message("settingsLocation", { path: settingsPath() }) : "default label";

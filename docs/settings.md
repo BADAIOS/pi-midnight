@@ -1,6 +1,6 @@
 # Settings
 
-pi-midnight keeps your choices in `pi-midnight.json` in Pi's agent folder. That folder is `~/.pi/agent` by default, or the folder that `PI_CODING_AGENT_DIR` names when it is set. Setup writes the file from your answers. You can also write or edit it yourself. After editing colors, follow the [theme update instructions](#activity-colors). For other changes, run `/reload` in Pi.
+pi-midnight keeps your choices in `pi-midnight.json` in Pi's agent folder. That folder is `~/.pi/agent` by default, or the folder that `PI_CODING_AGENT_DIR` names when it is set. Setup writes the file from your answers. You can also write or edit it yourself. After editing `theme` or `usageRefreshMinutes`, run `script/setup`. After editing colors, follow the [theme update instructions](#activity-colors). For other changes, run `/reload` in Pi.
 
 ## pi-midnight.json
 
@@ -10,10 +10,10 @@ pi-midnight keeps your choices in `pi-midnight.json` in Pi's agent folder. That 
 | `label.text` | The short name that starts the status line | Your login name, as the system reports it | Yes |
 | `label.color` | Your accent color, such as `#FF0033`. It colors the label on the status line, headings in replies, the labels of the packages whose [activity color](for-package-authors.md#activity-colors) is `label`, the bracket beside your own messages, and optional VS Code accents | Amber `#FFB347` | Yes |
 | `folders` | A list of `{ "path", "text", "color" }`: a label and color for a folder and every folder below it | No folder labels | No |
-| `keepStatusColors` | Status keys for extensions whose text should keep its original colors | Other extensions' status text appears in gray. Context meters keep their own colors. | No |
-| `keepToolDisplays` | Tool names that keep their own display instead of a card | None | No |
+| `keepStatusColors` | Status keys for extensions whose text should keep its original colors. Other extensions' status text appears in gray. Context meters keep their own colors. | None | No |
+| `keepToolDisplays` | Tool names that keep their own display instead of a card. A short name such as `search` also matches a prefixed one such as `mcp__server__search` | None | No |
 | `activityColors` | A map from a package's npm name to a label color for its cards, such as `#168A7A` | None | No |
-| `localProviders` | A map from a provider id to `true` or `false`. `true` treats the provider as local unless a usage snapshot or OAuth sign-in applies, and `false` turns off automatic local detection for that provider | Automatic detection for zero-cost models on a local, LAN, or tailnet server | No |
+| `localProviders` | A map from a provider id to `true` or `false`. `true` treats the provider as local unless a usage snapshot or OAuth sign-in applies, and `false` turns off automatic local detection for that provider | Automatic detection for zero-cost models on a local, LAN, or tailnet (private Tailscale network) server | No |
 | `codexUsageFile` | Where the [ChatGPT usage file](for-package-authors.md#chatgpt-usage-file) goes: an absolute path, a path starting with `~/`, or `false` for no file | `pi-midnight/openai-codex-usage.json` in the state folder (`$XDG_STATE_HOME` when it is an absolute path, else `~/.local/state`) | No |
 | `usageRefreshMinutes` | How often the [scheduled refresh](reference.md#the-scheduled-refresh) runs `pi-midnight-usage --write`, in whole minutes. `0` removes the job at the next setup | `15` | No |
 
@@ -111,4 +111,4 @@ Updating the package does not run setup, so Pi asks about terminal GPU accelerat
 
 Pi asks once. No, or Esc, is remembered. So is an answer you gave in setup, and Pi does not ask again if you turn the setting off after a yes. `script/setup --reconfigure` still asks. If Pi ends before you answer, it asks at the next start.
 
-Pi does not ask over SSH, because the settings file is on your own computer. It does not ask in VS Code Insiders or in another editor built on VS Code, because each keeps its settings in a different file. On Linux, Pi recognizes VS Code by its built-in Git support and does not ask when that is turned off. To be asked anywhere else, set `PI_MIDNIGHT_VSCODE_SETTINGS` to that file's path.
+Pi does not ask over SSH, because the settings file is on your own computer. It does not ask in VS Code Insiders or in another editor built on VS Code, because each keeps its settings in a different file. On Linux, Pi recognizes VS Code by its built-in Git support and does not ask when that is turned off. To be asked in one of those editors, set `PI_MIDNIGHT_VSCODE_SETTINGS` to the path of its settings file.

@@ -22,6 +22,7 @@ import { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify, stripVTControlCharacters } from "node:util";
 import { DEFAULT_LABEL_COLOR, loginName } from "../../lib/settings.mjs";
+import { SIGN_IN_ERRORS, speaking } from "../helpers/codex-stand-in.mjs";
 import { coreTextEnv } from "../helpers/coretext.mjs";
 import { processTempDir, tempDir } from "../helpers/temp-dir.mjs";
 import { part, test } from "../helpers/test-parts.mjs";
@@ -209,6 +210,16 @@ test("check reports the scheduled refresh from the scheduler itself, and uninsta
   const fileOff = run("--check");
   writeFileSync(settingsFile, settingsBefore);
   assert.match(fileOff.stdout, /scheduled, but codexUsageFile is false .* write no file/);
+
+  // The job has no screen of its own, so the check says why its last reading failed.
+  const codex = speaking({ id: 2, error: SIGN_IN_ERRORS.expired });
+  const signedOut = { ...jobEnv, PATH: `${codex.bin}:${jobEnv.PATH}` };
+  const command = join(repo, "bin", "pi-midnight-usage");
+  assert.equal(spawnSync(process.execPath, [command, "--write"], { env: signedOut }).status, 1);
+  const expired = spawnSync(join(repo, "script/setup"), ["--check"], { env: signedOut, encoding: "utf8", input: "" });
+  assert.equal(expired.status, 0, expired.stdout);
+  assert.match(expired.stdout, /note: .*Codex's ChatGPT sign-in has expired.*codex login/);
+  assert.equal(codex.received().filter((m) => m.id === 2).length, 1, "the check asks Codex nothing");
 
   scheduler(0, mac ? "absent" : "stopped");
   const notRunning = run("--check");

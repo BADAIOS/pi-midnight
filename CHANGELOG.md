@@ -1,9 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## [1.1.1] - 2026-12-22
 
-- Ask once inside Pi to turn on VS Code's terminal GPU acceleration when it is `"off"`, which leaves gaps in the brackets beside your messages. An update alone now reaches people who never rerun `script/setup`.
-- Turn on terminal GPU acceleration and custom glyphs when you press Enter at that question in `script/setup`. Enter used to leave them off.
+- Fix gaps in the brackets beside your messages when VS Code's terminal GPU acceleration is `"off"`. Pi now asks once to turn it on. If you say no, Pi doesn't ask again. `script/setup --restore-vscode` puts back a change you accept.
+- In `script/setup`, pressing Enter at the terminal box-drawing question now turns on GPU acceleration and custom glyphs. It used to leave them off, which kept the gaps.
+- Say when Codex's ChatGPT sign-in has expired, which used to stop ChatGPT usage figures without a word. Pi warns once in a session, and `pi-midnight-usage` and `script/setup --check` name the problem. Each says to run `codex login`.
 
 ## [1.1.0] - 2026-12-22
 

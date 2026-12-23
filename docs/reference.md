@@ -77,6 +77,7 @@ A separate allowance for one model shows only its name and the percentage left. 
 | The reading gives no figure for an allowance | Leaves the allowance out, with no placeholder |
 | An allowance's window has reset since the reading | Leaves it out |
 | The reading is stale or failed | Leaves out every figure |
+| Codex's ChatGPT sign-in has expired, and no other source gave figures | Leaves out every figure. Pi warns once in the session to run `codex login` |
 | The reset time is not known | Shows the figure without the time in parentheses |
 | No figure is left | Shows the plan name alone, or `subscription` when the provider names no plan |
 | A provider package also reports one model's own allowance | Shows it after the windows, named for the model, with no reset time, such as `example-model: 100%` |
@@ -241,6 +242,8 @@ A command box's rows each start with the margin, `▌`, and a space. The first r
 
 ## pi-midnight-usage
 
+In a checkout, the command is `bin/pi-midnight-usage`. After `pi install npm:pi-midnight`, it is `npm/node_modules/.bin/pi-midnight-usage` in Pi's agent folder, which is `~/.pi/agent` by default.
+
 `bin/pi-midnight-usage --write` takes one ChatGPT usage reading from the Codex command-line program and writes the [ChatGPT usage file](for-package-authors.md#chatgpt-usage-file). It is for when no Pi session is open: a session writes the file itself. If Pi already has the npm package, the scheduled job runs that package's command even when you run setup from a separate checkout.
 
 It reads through the Codex program only, never through Pi's sign-ins. It shares the five-minute reading window and lock with Pi sessions, so a run inside the window reuses the last reading instead of asking ChatGPT again. While a session also has Pi's "OpenAI Codex" sign-in active, the session and the command keep separate windows. No Pi sign-in proves whose figures a command reading is, so the file it writes has no `account`.
@@ -256,7 +259,9 @@ It reads through the Codex program only, never through Pi's sign-ins. It shares 
 | `written` | The file holds the new reading, or the window's last one | 0 |
 | `busy` | Another process holds the read lock, so this run took no reading and wrote nothing | 0 |
 | `off` | `codexUsageFile` is `false`, so nothing was written | 0 |
-| `unavailable` | No reading came back, or the file could not be written. The last good file stays | 1 |
+| `sign-in-expired` | ChatGPT refused the Codex program's sign-in, which expires. Run `codex login`. The last good file stays | 1 |
+| `no-sign-in` | The Codex program is not signed in to ChatGPT. Run `codex login`. The last good file stays | 1 |
+| `unavailable` | No reading came back for another reason, or the file could not be written. The last good file stays | 1 |
 | `no-program` | No Codex program on `PATH` | 1 |
 
 An unknown option, or no `--write`, exits with code 2 and writes nothing. The exception is `--help` or `-h`, which shows the options and exits with code 0 whatever else is given.
@@ -269,7 +274,9 @@ Setup reinstalls a job it installed before, so a changed interval takes effect. 
 
 Setup records the interval it asked for as pending. The interval becomes the confirmed one only when the scheduler reports the job running after the install. Setup asks launchd with `launchctl print` whether it has the job loaded, or systemd with `systemctl --user show` whether the timer is active. It builds that query from the platform and the job's name, never from the install record.
 
-`script/setup --check` reports the confirmed interval. While a new one is pending, it says the current interval is unknown, and reports the last confirmed interval when there is one. It fails when a job file is missing or cannot be inspected, when the job is not loaded (macOS) or not active (Linux), or when the scheduler cannot say. A timer that is starting or stopping counts as cannot say. The check reports the schedule, not whether runs succeed. With `codexUsageFile` set to `false`, the check says the job is scheduled but its runs write no file.
+`script/setup --check` reports the confirmed interval. While a new one is pending, it says the current interval is unknown, and reports the last confirmed interval when there is one. It fails when a job file is missing or cannot be inspected, when the job is not loaded (macOS) or not active (Linux), or when the scheduler cannot say. It also fails while a timer is starting or stopping. The check reports the schedule, not whether runs succeed. With `codexUsageFile` set to `false`, the check says the job is scheduled but its runs write no file.
+
+The check also says when the last reading failed because the Codex program's ChatGPT sign-in has expired or is missing. It reads the saved result and does not ask Codex again.
 
 ## Uninstall
 
