@@ -47,7 +47,7 @@ Run setup commands from the folder you cloned or extracted. pi-midnight adds no 
 | `script/setup --restore-vscode` | Restores the VS Code settings that setup or Pi changed |
 | `script/setup --uninstall` | Undoes setup's changes without [removing the npm package](#uninstall) |
 | `script/setup --uninstall --keep-settings` | Undoes setup's changes but keeps `pi-midnight.json` |
-| [`pi-midnight-usage --write`](docs/reference.md#pi-midnight-usage) | Saves one ChatGPT usage reading from Codex. [Find the command](docs/reference.md#pi-midnight-usage) for your kind of installation |
+| [`pi-midnight-usage --write`](docs/reference.md#pi-midnight-usage) | Saves one ChatGPT usage reading from Codex |
 | Ctrl+O | Expands or collapses tool output |
 
 To change folder labels, status colors or tool displays, edit [pi-midnight.json](docs/settings.md#pi-midnightjson), then run `/reload` in Pi. If you edit [label or card colors](docs/settings.md#activity-colors), run `script/setup` first.
@@ -95,7 +95,7 @@ This unregisters a checkout, restores your previous theme and VS Code settings, 
 
 If you installed via npm, run `pi remove npm:pi-midnight` after undoing setup.
 
-If you used npm alone and never ran setup, run only that removal command. If you let Pi turn on VS Code's terminal GPU acceleration, also set `terminal.integrated.gpuAcceleration` back to `"off"` yourself.
+If you used npm alone and never ran setup, run only that removal command. If you let Pi turn on VS Code's terminal GPU acceleration, also set `terminal.integrated.gpuAcceleration` back to `"off"` yourself. If `terminal.integrated.customGlyphs` was `false` before, set that back too.
 
 Restart Pi when you're done.
 
