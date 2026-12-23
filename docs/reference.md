@@ -281,7 +281,7 @@ Setup records the interval it asked for as pending. The interval becomes the con
 | `pi-midnight.json` | Deletes it, unless you add `--keep-settings` |
 | `theme` in Pi's settings | While it is still `Midnight` or `Zenith`, puts back its earlier value, or removes the key if there was none |
 | Pi's `settings.json` | Removes the file if setup created it and only an empty package list is left in it |
-| VS Code settings | Puts back every setting setup changed. A setting you changed yourself after setup stays as you set it. |
+| VS Code settings | Puts back every setting setup changed, or that you let Pi change. A setting you changed yourself after setup stays as you set it. |
 | Theme copies from `activityColors` or a custom `label.color` | Removes the Midnight and Zenith copies setup wrote. For npm, restores the earlier `themes` filter unless you edited it. |
 | JetBrains Mono | Removes it if setup installed it |
 | The scheduled refresh | Stops the `pi-midnight-usage-refresh` job and removes its files after confirming the job is inactive or gone. On Linux, a refresh that the timer started earlier may finish. If setup cannot confirm that the job stopped, it keeps the files and undo entry and reports the problem. Run uninstall again to retry. The ChatGPT usage file stays. |

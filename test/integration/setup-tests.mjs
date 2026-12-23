@@ -624,11 +624,8 @@ while time.time() < end:
     if not ready:
         lines = re.sub(rb"\\x1b\\[[0-9;?]*[A-Za-z]", b"", out[-400:]).splitlines()
         last = lines[-1].rstrip() if lines else b""
-        if b"(Y/n" in last:
-            os.write(fd, b"n\\r")
-            out += b"\\n"
-        elif last.endswith(b":"):
-            reply = next((v for k, v in replies.items() if k.encode() in last), "")
+        if last.endswith(b":"):
+            reply = next((v for k, v in replies.items() if k.encode() in last), "n" if b"(Y/n" in last else "")
             os.write(fd, (reply + "\\r").encode())
             out += b"\\n"
         continue
@@ -1007,7 +1004,7 @@ test("tabTitle prompt shows the current value and defaults to no on Enter", () =
   }
 });
 
-test("glyphs prompt shows disabled gpuAcceleration, defaults to no on Enter, and applies on yes", () => {
+test("glyphs prompt shows disabled gpuAcceleration, applies on Enter, and a no on --reconfigure puts it back", () => {
   const f = freshEnv();
   try {
     const gpuOff = vscodeBefore.replace(
@@ -1023,30 +1020,27 @@ test("glyphs prompt shows disabled gpuAcceleration, defaults to no on Enter, and
         vscodeTargets: { [f.vs]: { previous: {}, declined: ["colors", "font", "window", "tabTitle"] } },
       }),
     );
-    const declinedOut = stripVTControlCharacters(atTerminal(f));
-    assert.ok(
-      declinedOut.includes(`Current disabled settings in ${f.vs}: terminal.integrated.gpuAcceleration: "off".`),
-      declinedOut,
-    );
-    assert.ok(
-      declinedOut.includes(
-        `Change your VS Code settings so the terminal draws seamless brackets and box lines? This edits ${f.vs}. (y/N, Enter for no):`,
-      ),
-      declinedOut,
-    );
-    assert.equal(readFileSync(f.vs, "utf8"), gpuOff, "pressing Enter declines and leaves gpuAcceleration off");
-    assert.ok(JSON.parse(readFileSync(f.record, "utf8")).vscodeTargets[f.vs].declined.includes("glyphs"));
-
-    // Answering yes on --reconfigure switches gpuAcceleration to "auto" and leaves other groups unchanged.
     const gpuOn = gpuOff.replace('"off"', '"auto"');
-    const acceptedOut = stripVTControlCharacters(
-      atTerminal(f, ["--reconfigure"], {
-        promptReplies: { "seamless brackets and box lines": "y" },
-        expectedVS: gpuOn,
-      }),
+    const enterOut = stripVTControlCharacters(
+      atTerminal(f, [], { promptReplies: { "seamless brackets and box lines": "" }, expectedVS: gpuOn }),
     );
-    assert.match(acceptedOut, /Changed 1 VS Code setting for the terminal box drawing/, acceptedOut);
+    assert.ok(
+      enterOut.includes(`Current disabled settings in ${f.vs}: terminal.integrated.gpuAcceleration: "off".`),
+      enterOut,
+    );
+    assert.ok(
+      enterOut.includes(
+        `Change your VS Code settings so the terminal draws seamless brackets and box lines? This edits ${f.vs}. (Y/n, Enter for yes):`,
+      ),
+      enterOut,
+    );
+    assert.match(enterOut, /Changed 1 VS Code setting for the terminal box drawing/, enterOut);
     assert.equal(readFileSync(f.vs, "utf8"), gpuOn);
+
+    // A no on --reconfigure, where setup asks whether to keep the change, puts the earlier value back and is remembered.
+    atTerminal(f, ["--reconfigure"], { expectedVS: gpuOff });
+    assert.equal(readFileSync(f.vs, "utf8"), gpuOff);
+    assert.ok(JSON.parse(readFileSync(f.record, "utf8")).vscodeTargets[f.vs].declined.includes("glyphs"));
   } finally {
     rmSync(f.base, { recursive: true, force: true });
   }

@@ -50,6 +50,8 @@ Leave `mcp_servers_change` unhandled. Handling it would make this package respon
 | `lib/card-colors.mjs`, `lib/card-colors.json` | The shared card colors: the frame's color token and a label's readable shade of its own color, each by a contrast rule. Shared with other packages and changed as the marks are: raise the version in the file's header, then run `script/marks-digest --write` |
 | `lib/mcp.mjs` | The MCP count, following Pi's own acceptance rules |
 | `lib/vscode.mjs`, `script/setup.mjs` | Setup and the VS Code terminal settings |
+| `lib/vscode-record.mjs` | The undo record for a change to VS Code's settings file. Setup and the question inside Pi both write through it |
+| `lib/vscode-question.mjs`, `extensions/vscode-gpu.ts` | The question inside Pi about VS Code's terminal GPU acceleration: when Pi asks, and what each answer saves |
 | `docs/for-package-authors.md` | The events other packages send. Update it when an event format changes. |
 | `script/check`, `script/check-package.mjs`, `biome.jsonc`, `tsconfig.json`, `tsconfig.mjs.json`, `tsconfig.test.json`, `ruff.toml` | Format, lint, type, package, security, secret, and dependency checks, run by `script/test` beside the tests |
 | `.github/workflows/check.yml`, `.github/workflows/publish.yml` | Continuous integration and tag-triggered npm Trusted Publishing, gated by the `release` environment |

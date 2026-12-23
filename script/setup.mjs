@@ -69,6 +69,7 @@ import {
 
 // lib/vscode.mjs needs setup's one dependency (jsonc-parser). --check runs without it and says so.
 const vs = await import("../lib/vscode.mjs").catch(() => undefined);
+const vsRecord = await import("../lib/vscode-record.mjs").catch(() => undefined);
 // The same dependency edits Pi's settings file one key at a time (lib/pi-settings.mjs).
 const ps = await import("../lib/pi-settings.mjs").catch(() => undefined);
 const errorText = (/** @type {unknown} */ error) => (error instanceof Error ? error.message : String(error));
@@ -164,14 +165,7 @@ function readObject(path, fallback) {
     throw new UnreadableFile(
       `${path} does not hold a JSON object. Setup changed nothing. ${repair}, then run setup again.`,
     );
-  if (path === recordPath && vs) {
-    for (const [file, target] of Object.entries(value.vscodeTargets ?? {})) {
-      if (!target?.pending) continue;
-      const { pending } = target;
-      if (vs.readSettingsText(file) === pending.written) value.vscodeTargets[file] = pending.next;
-      else delete target.pending;
-    }
-  }
+  if (path === recordPath) vsRecord?.settlePending(value.vscodeTargets ?? {});
   return value;
 }
 
@@ -550,7 +544,7 @@ async function askGroup(group, status, already, theme, accent = DEFAULT_LABEL_CO
     say(message("glyphsCurrent", { path: status.path, current }));
     say(message("glyphsChanges", { count: settingsCount(n), changes }));
     undo();
-    return askYes(message("glyphsQuestion", { path: status.path }), false);
+    return askYes(message("glyphsQuestion", { path: status.path }));
   }
   if (group === "tabTitle") {
     const { parseSettings, readSettingsText } = vscodeHelpers();
@@ -574,6 +568,7 @@ async function askGroup(group, status, already, theme, accent = DEFAULT_LABEL_CO
 async function vscodeStep(record, answers, theme = DEFAULT_THEME, accent = DEFAULT_LABEL_COLOR) {
   const { GROUPS, LEGACY_VSCODE_ACCENT, applyGroup, fontStatus, groupOf, readSettingsText, restore, vscodePresent } =
     vscodeHelpers();
+  if (!vsRecord) throw new Error(DEPENDENCY_MISSING);
   if (!vscodePresent() && answers === undefined) return true;
   const status = vscodeStatus(theme, record.vscodeTargets, accent);
   if (status.error !== undefined) {
@@ -658,39 +653,23 @@ async function vscodeStep(record, answers, theme = DEFAULT_THEME, accent = DEFAU
   }
   // The undo record is written before VS Code's file, so an interruption in between can still be undone.
   // Restoring touches only settings that hold the recommended value.
-  /** @type {{ previous: Record<string, any>, declined: string[], palette: string, accent: string, created?: boolean, original?: string, written?: string }} */
+  /** @type {import("../lib/vscode-record.mjs").Target} */
   const target = { previous, declined: [...declined], palette: theme, accent };
   if (saved.created || (!fileExisted && changes.length)) target.created = true;
-  // The file's exact text before setup's first change, and the text setup last wrote. While the file still holds
-  // what setup wrote, undoing every change gives back the original text byte for byte, whatever its layout.
-  // The original text stays usable only while the file holds exactly what setup last wrote: after the person
-  // changes the file, undo goes setting by setting so their change is kept.
-  if (Object.keys(previous).some((k) => groupOf(k))) {
-    const earlier = saved.previous && Object.keys(saved.previous).some((k) => groupOf(k));
-    if (!earlier) {
-      target.original = startText;
-      target.written = changes.length ? text : undefined;
-    } else if (typeof saved.original === "string" && startText === saved.written) {
-      target.original = saved.original;
-      target.written = changes.length ? text : saved.written;
-    }
-  }
-
-  // Keep the pre-switch record until the atomic rename. If setup stops between writes, the
-  // file on disk tells the next run which palette owns the settings.
-  const transitioning = changes.length && Object.keys(saved.previous ?? {}).length;
-  record.vscodeTargets[status.path] = transitioning ? { ...saved, pending: { next: target, written: text } } : target;
-  writeJsonAtomic(recordPath, record);
-  testStop("vscode-record");
+  const newText = changes.length ? text : undefined;
+  Object.assign(target, vsRecord.originalText(saved, target, startText, newText));
+  const removeCreated = Boolean(!Object.keys(previous).some((k) => groupOf(k)) && saved.created && !text.trim());
+  vsRecord.writeVscodeChange({
+    targets: record.vscodeTargets,
+    path: status.path,
+    saved,
+    target,
+    text: newText,
+    remove: removeCreated,
+    saveRecord: () => writeJsonAtomic(recordPath, record),
+    step: testStop,
+  });
   if (changes.length) {
-    const removeCreated = !Object.keys(previous).some((k) => groupOf(k)) && saved.created && !text.trim();
-    if (removeCreated) rmSync(status.path, { force: true });
-    else writeTextAtomic(status.path, text);
-    if (transitioning) {
-      record.vscodeTargets[status.path] = target;
-      writeJsonAtomic(recordPath, record);
-    }
-    testStop("vscode-write");
     for (const line of changes) line();
     if (removeCreated) say(`Setup had created ${status.path}, so it removed it again.`);
     say("VS Code applies the changes at once.");

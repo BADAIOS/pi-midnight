@@ -62,6 +62,8 @@ For ChatGPT, run `/login openai-codex` in Pi and select a model tagged `[openai-
 
 ### Get help
 
+If the brackets beside your messages look broken in VS Code, set `terminal.integrated.gpuAcceleration` to `"auto"` in VS Code's settings. Pi [asks once](docs/settings.md#the-question-inside-pi) to do this for you, but it can't see the setting over a remote connection.
+
 For help, run `script/setup --check`. If you open an issue, include your Pi version, terminal, theme and steps to reproduce the problem. Replace private paths and text with examples.
 
 ## Limits
@@ -91,6 +93,6 @@ script/setup --uninstall
 
 This unregisters a checkout, restores your previous theme and VS Code settings, preserves later edits and removes JetBrains Mono if setup installed it. Add `--keep-settings` to keep `pi-midnight.json`.
 
-If you installed via npm, run `pi remove npm:pi-midnight` after undoing setup. If you used npm alone, run only that removal command. Restart Pi.
+If you installed via npm, run `pi remove npm:pi-midnight` after undoing setup. If you used npm alone, run only that removal command. If you let Pi turn on VS Code's terminal GPU acceleration, set `terminal.integrated.gpuAcceleration` back to `"off"`. Restart Pi.
 
 If [uninstall](docs/reference.md#uninstall) reports a change it couldn't undo, fix the cause and run it again.
