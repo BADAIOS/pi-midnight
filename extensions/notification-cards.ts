@@ -148,7 +148,10 @@ function sanitizeText(text: string, maxWidth: number): string {
     .join("");
 }
 
-/** The card's rows for `message` at `width` columns, with `padding` columns of margin at each side. */
+/**
+ * The card's rows for `message` at `width` columns, with `padding` columns of margin at each side. A card that is not
+ * `foldable` shows every line and no arrow.
+ */
 export function cardLines(
   message: string,
   level: Level,
@@ -156,6 +159,7 @@ export function cardLines(
   padding: number,
   theme: Theme,
   expanded = true,
+  foldable = true,
 ): string[] {
   if (width <= 0) return [];
   const { stroke, inside, text } = cardColors(theme, level);
@@ -168,7 +172,7 @@ export function cardLines(
   const inner = outer >= 8 ? outer - 4 : outer;
   const prefix = `! ${level === "error" ? "Error" : "Warning"}: `;
   const collapsible = isCollapsible(message);
-  const showToggle = collapsible && outer >= 8 && inner >= 3;
+  const showToggle = foldable && collapsible && outer >= 8 && inner >= 3;
   const nl = message.indexOf("\n");
   const maxBody = Math.max(1, inner);
   let body: string[];
@@ -336,7 +340,7 @@ export function installErrorLineCards(prototype: object | undefined, theme: () =
       line.render = function (width: number) {
         try {
           const current = active ? theme() : undefined;
-          return current ? cardLines(text, "error", width, pad, current) : ownRender.call(this, width);
+          return current ? cardLines(text, "error", width, pad, current, true, false) : ownRender.call(this, width);
         } catch {
           return ownRender.call(this, width);
         }

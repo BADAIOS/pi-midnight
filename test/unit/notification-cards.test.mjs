@@ -744,6 +744,18 @@ test("the error card survives Pi drawing the message again, and other turns keep
   assert.match(cutRows, /▏ ! Error: Response was truncated before completion\./);
 });
 
+test("a failed reply's error of several lines shows in full, with no arrow, since nothing folds it", (t) => {
+  t.after(installErrorLineCards(assistantProto, onMidnight));
+  const failed = assistant(turn({ stopReason: "error", errorMessage: "First line\nSecond line\nThird line" }));
+  const rows = failed.render(80).map(stripTerminalSequences);
+  for (const line of ["! Error: First line", "Second line", "Third line"])
+    assert.ok(
+      rows.some((row) => row.includes(line)),
+      line,
+    );
+  assert.ok(!/[▾▸]/.test(rows.join("\n")), "no fold arrow");
+});
+
 test("an error line of another shape keeps Pi's own text", (t) => {
   const prototype = {
     updateContent(message) {
@@ -759,8 +771,9 @@ test("an error line of another shape keeps Pi's own text", (t) => {
   assert.ok(!plain.includes("▁"));
   for (const updateContent of [undefined, (_a, _b) => {}]) {
     const other = { updateContent };
-    installErrorLineCards(other, onMidnight)();
+    const cleanup = installErrorLineCards(other, onMidnight);
     assert.equal(other.updateContent, updateContent, "a method of another shape is left as it is");
+    cleanup();
   }
 });
 
