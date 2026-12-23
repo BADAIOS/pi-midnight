@@ -7,9 +7,9 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { join } from "node:path";
 import { test } from "node:test";
 import vscodeGpu from "../../extensions/vscode-gpu.ts";
-import { tempDir } from "../helpers/temp-dir.mjs";
 // Loaded here so the extension's own import of it takes no time inside a test.
-import "../../lib/vscode-question.mjs";
+import { gpuQuestion } from "../../lib/vscode-question.mjs";
+import { tempDir } from "../helpers/temp-dir.mjs";
 
 const OFF = `{
   // mine
@@ -20,9 +20,6 @@ const OFF = `{
 const AUTO = OFF.replace('"off"', '"auto"');
 const ENV = {
   TERM_PROGRAM: "vscode",
-  TERM_PROGRAM_VERSION: "1.100.0",
-  __CFBundleIdentifier: undefined,
-  CURSOR_TRACE_ID: undefined,
   SSH_CONNECTION: undefined,
   SSH_TTY: undefined,
 };
@@ -197,28 +194,26 @@ for (const [name, how] of /** @type {[string, any][]} */ ([
     assert.equal(existsSync(pi.recordFile), false);
   });
 
-test("Pi does not ask in an editor built on VS Code, which keeps its settings elsewhere", async (t) => {
-  // With no settings path given, the file is VS Code's own, in the home folder.
-  const home = tempDir("vscode-gpu-home-");
-  for (const folder of [join(home, "Library", "Application Support"), join(home, ".config")]) {
-    mkdirSync(join(folder, "Code", "User"), { recursive: true });
-    writeFileSync(join(folder, "Code", "User", "settings.json"), OFF);
-  }
-  const env = { HOME: home, XDG_CONFIG_HOME: undefined, PI_MIDNIGHT_VSCODE_SETTINGS: undefined };
-  // Each case is a subtest, so the environment it changes is put back before the next one starts.
-  await t.test("VS Code itself is asked about", async (t) => {
-    const own = setUp(t, { env, answer: "wait" });
-    await own.session();
-    assert.equal(own.questions.length, 1);
+// The settings file Pi would change is VS Code's own, so Pi asks only where VS Code itself runs the terminal. macOS
+// names the app by its bundle; elsewhere VS Code's Git support names the program that runs it.
+for (const [platform, asks, name, env] of /** @type {[NodeJS.Platform, boolean, string, Record<string, string>][]} */ ([
+  ["darwin", true, "VS Code", { __CFBundleIdentifier: "com.microsoft.VSCode" }],
+  ["darwin", false, "VS Code Insiders", { __CFBundleIdentifier: "com.microsoft.VSCodeInsiders" }],
+  ["darwin", false, "another editor", { __CFBundleIdentifier: "com.example.editor" }],
+  ["darwin", false, "an editor that gives no name", {}],
+  ["linux", true, "VS Code", { VSCODE_GIT_ASKPASS_NODE: "/usr/share/code/code" }],
+  ["linux", true, "VS Code from Snap", { VSCODE_GIT_ASKPASS_NODE: "/snap/code/200/usr/share/code/code" }],
+  ["linux", false, "VS Code Insiders", { VSCODE_GIT_ASKPASS_NODE: "/usr/share/code-insiders/code-insiders" }],
+  ["linux", false, "another editor", { VSCODE_GIT_ASKPASS_NODE: "/usr/share/example/example" }],
+  ["linux", false, "a remote VS Code window", { VSCODE_GIT_ASKPASS_NODE: "/srv/.vscode-server/bin/1/node" }],
+  ["linux", false, "an editor that gives no name", {}],
+]))
+  test(`on ${platform}, Pi ${asks ? "asks" : "does not ask"} in ${name}`, () => {
+    const home = tempDir("vscode-gpu-home-");
+    const settings =
+      platform === "darwin" ? join(home, "Library", "Application Support", "Code") : join(home, ".config", "Code");
+    mkdirSync(join(settings, "User"), { recursive: true });
+    writeFileSync(join(settings, "User", "settings.json"), OFF);
+    const terminal = { HOME: home, PI_CODING_AGENT_DIR: join(home, "agent"), TERM_PROGRAM: "vscode", ...env };
+    assert.equal(gpuQuestion(terminal, platform) !== undefined, asks);
   });
-  for (const other of [
-    { __CFBundleIdentifier: "com.example.editor" },
-    { CURSOR_TRACE_ID: "abc" },
-    { TERM_PROGRAM_VERSION: "1.100.0-insider" },
-  ])
-    await t.test(JSON.stringify(other), async (t) => {
-      const pi = setUp(t, { env: { ...env, ...other } });
-      await pi.session();
-      assert.deepEqual(pi.questions, []);
-    });
-});
