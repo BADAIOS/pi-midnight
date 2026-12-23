@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Show the error below a reply that failed or was cut off as a red error card, like Pi's other errors. It was plain red text.
+
 ## [1.1.1] - 2026-12-22
 
 - Fix gaps in the brackets beside your messages when VS Code's terminal GPU acceleration is `"off"`. Pi now asks once to turn it on. If you say no, Pi doesn't ask again. `script/setup --restore-vscode` puts back a change you accept.

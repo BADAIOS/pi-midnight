@@ -666,3 +666,122 @@ test("the cards load first, so a warning another of this package's handlers give
   const extensions = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).pi.extensions;
   assert.equal(extensions[0], "./extensions/notification-cards.ts", "Pi runs session_start handlers in load order");
 });
+
+// The error line of a failed turn: Pi's assistant-message component adds a Spacer and one text line, "Error: …", when
+// the turn ends with an error and has no tool calls.
+const { installErrorLineCards } = await import("../../extensions/notification-cards.ts");
+const assistantProto = /** @type {any} */ (sdk.AssistantMessageComponent.prototype);
+
+/** A finished assistant message. */
+function turn(fields) {
+  return { role: "assistant", content: [], stopReason: "stop", ...fields };
+}
+
+/**
+ * Pi's own assistant-message component for `message`, at the output margin of one. Typed loosely, as its content
+ * container is private in Pi's types.
+ * @returns {any}
+ */
+function assistant(message) {
+  return new sdk.AssistantMessageComponent(message, false, themes.getMarkdownTheme(), "Thinking...", 1, []);
+}
+
+for (const [name, theme] of [
+  ["Midnight", midnight],
+  ["Pi's dark theme", builtInTheme("dark")],
+  ["Pi's light theme", builtInTheme("light")],
+]) {
+  test(`a failed turn's error line draws as the same error card as showError's, on ${name}`, (t) => {
+    themes.setThemeInstance(theme);
+    t.after(() => themes.setThemeInstance(midnight));
+    t.after(installErrorLineCards(assistantProto, () => theme));
+    const component = assistant(turn({ stopReason: "error", errorMessage: ENOENT }));
+    const children = component.contentContainer.children;
+    assert.equal(children.length, 2, "Pi still adds its Spacer and its one line");
+    assert.ok(children[0] instanceof Spacer);
+    const lines = children[1].render(100);
+    const h = host();
+    t.after(installNotificationCards(h.prototype, () => theme));
+    h.value.showError(ENOENT);
+    assert.deepEqual(
+      lines,
+      h.value.chatContainer.children[1].render(100),
+      "the card showError draws for the same text",
+    );
+    assert.match(lines.map(stripTerminalSequences).join("\n"), /▏ ! Error: ENOENT/);
+    assert.ok(lines.every((line) => visibleWidth(line) <= 100));
+  });
+}
+
+test("the error card survives Pi drawing the message again, and other turns keep Pi's drawing", (t) => {
+  const own = (message) => assistant(message).render(80);
+  const plainTurn = turn({ content: [{ type: "text", text: "A reply." }] });
+  const aborted = turn({ stopReason: "aborted", errorMessage: "Request was aborted" });
+  const withTool = turn({
+    stopReason: "error",
+    errorMessage: ENOENT,
+    content: [{ type: "toolCall", id: "c1", name: "read", arguments: {} }],
+  });
+  const before = [plainTurn, aborted, withTool].map(own);
+  t.after(installErrorLineCards(assistantProto, onMidnight));
+  assert.deepEqual(
+    [plainTurn, aborted, withTool].map(own),
+    before,
+    "a reply, a cancel and a turn with tool calls are Pi's own",
+  );
+  const failed = assistant(turn({ stopReason: "error", errorMessage: ENOENT }));
+  failed.invalidate();
+  assert.match(failed.render(80).map(stripTerminalSequences).join("\n"), /▏ ! Error: ENOENT/);
+  const unknown = assistant(turn({ stopReason: "error" }));
+  assert.match(
+    unknown.render(80).map(stripTerminalSequences).join("\n"),
+    /! Error: Unknown error/,
+    "Pi's own words when no message is given",
+  );
+  const cut = assistant(turn({ stopReason: "length", content: [{ type: "text", text: "Half a reply" }] }));
+  const cutRows = cut.render(80).map(stripTerminalSequences).join("\n");
+  assert.match(cutRows, /Half a reply/);
+  assert.match(cutRows, /▏ ! Error: Response was truncated before completion\./);
+});
+
+test("an error line of another shape keeps Pi's own text", (t) => {
+  const prototype = {
+    updateContent(message) {
+      this.contentContainer.clear();
+      this.contentContainer.addChild(new Text(`Error: ${message.errorMessage}`, 1, 0));
+    },
+  };
+  t.after(installErrorLineCards(prototype, onMidnight));
+  const value = Object.assign(Object.create(prototype), { contentContainer: new Container() });
+  value.updateContent(turn({ stopReason: "error", errorMessage: ENOENT }));
+  const plain = value.contentContainer.render(80).map(stripTerminalSequences).join("\n");
+  assert.ok(plain.includes("Error: ENOENT"));
+  assert.ok(!plain.includes("▁"));
+  for (const updateContent of [undefined, (_a, _b) => {}]) {
+    const other = { updateContent };
+    installErrorLineCards(other, onMidnight)();
+    assert.equal(other.updateContent, updateContent, "a method of another shape is left as it is");
+  }
+});
+
+test("the extension wraps the error line at session start, once after a reload, and takes it off at shutdown", async () => {
+  const original = assistantProto.updateContent;
+  const bugHint = piMode.suggestBugReport;
+  const old = registered();
+  const fresh = registered();
+  try {
+    await old.get("session_start")({}, tuiContext);
+    const first = assistantProto.updateContent;
+    assert.notEqual(first, original);
+    await fresh.get("session_start")({}, tuiContext);
+    assert.notEqual(assistantProto.updateContent, first, "the new instance's wrapper replaced the old one's");
+    const lines = assistant(turn({ stopReason: "error", errorMessage: "once" })).render(80);
+    assert.equal(lines.map(stripTerminalSequences).filter((line) => line.includes("! Error: once")).length, 1);
+    assert.equal(piMode.suggestBugReport, bugHint, "the /bug line stays Pi's");
+    await old.get("session_shutdown")({}, {});
+    assert.notEqual(assistantProto.updateContent, original, "the old shutdown leaves the new wrapper");
+  } finally {
+    await fresh.get("session_shutdown")({}, {});
+  }
+  assert.equal(assistantProto.updateContent, original);
+});
