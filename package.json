@@ -1,6 +1,6 @@
 {
   "name": "pi-midnight",
-  "version": "1.2.0",
+  "version": "1.1.1",
   "description": "Gives Pi dark and light themes, a status line with model and usage details, expandable tool cards, and animated marks.",
   "keywords": [
     "pi-package",
