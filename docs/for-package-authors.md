@@ -180,7 +180,7 @@ Pi's working line shows an animated mark for the company that makes the model. U
 The marks live in one file, `lib/provider-marks.mjs`. It depends on nothing. `lib/provider-marks.json` records its version and sha256:
 
 ```json
-{ "file": "provider-marks.mjs", "version": "1.2.0", "sha256": "<the file's sha256>" }
+{ "file": "provider-marks.mjs", "version": "1.2.1", "sha256": "<the file's sha256>" }
 ```
 
 To show marks in your package:
@@ -206,7 +206,7 @@ What the file exports:
 How `markIdFor` chooses:
 
 1. **The model name first.** For a recognizable family such as `claude`, `gpt`, or `gemini`, `markIdFor` chooses that company's mark even through a local runner or subscription bridge.
-2. **Then the provider.** A name that names no company, such as a model released after this file, gets its provider's company mark, so a new model needs no update here. A provider id counts when it starts with the company's id (`anthropic`, `openai`, `xai`, `google`, `meta`) or contains the company's or its models' name anywhere (`my-claude-bridge` shows the Claude mark, `my-codex-proxy` the GPT mark). The short ids `xai`, `meta`, and `zai` count only at the start, and `glm`, `z-ai`, and `z.ai` count only as a separate part of the id, such as `local-glm` or `team-z-ai`.
+2. **Then the provider.** A name that names no company, such as a new model's, gets its provider's company mark. A provider id counts when it starts with the company's id (`anthropic`, `openai`, `xai`, `google`, `meta`) or contains the company's or its models' name anywhere (`my-claude-bridge` shows the Claude mark, `my-codex-proxy` the GPT mark). The short ids `xai`, `meta`, and `zai` count only at the start, and `glm`, `z-ai`, and `z.ai` count only as a separate part of the id, such as `local-glm` or `team-z-ai`. Local runners such as `ollama` and `llama.cpp` do not count as Llama.
 3. **Otherwise none.** A model and provider that name no company get no mark, and the display shows Pi's spinner. A mark is never guessed.
 
 Show a mark only for work a model does. Work no model does, such as a shell command, keeps its status sign.
