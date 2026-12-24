@@ -4,7 +4,7 @@
 //   script/setup                  install, asking for the color theme and label when no settings exist
 //   script/setup --check          change nothing, and report what is missing
 //   script/setup --reconfigure    ask the theme and label questions again
-//   script/setup --answers FILE   take the answers from a JSON file instead of asking
+//   script/setup --answers FILE   read the choices from a JSON file
 //   script/setup --uninstall      remove what setup installed (add --keep-settings to keep pi-midnight.json)
 //   script/setup --restore-vscode put back the VS Code settings setup changed, and leave the rest installed
 //   script/setup --restore-pi-theme put back Pi's theme setting as it was before setup chose a theme
@@ -216,15 +216,15 @@ function pi(...piArgs) {
 function prerequisites() {
   const problems = [];
   const found = process.versions.node;
-  const nodeProblem = `Pi needs Node 22.19 or later (found ${found}).`;
+  const nodeProblem = setupMessages.nodeTooOld.replace("{version}", () => found);
   if (Number(found.split(".")[0]) < MIN_NODE) problems.push(nodeProblem);
   const version = pi("--version");
   // Pi that is installed and does not start on a Node older than it needs is not missing.
   if (version.status !== 0 && !version.error && !versionAtLeast(found, [22, 19, 0])) {
     if (!problems.includes(nodeProblem)) problems.push(nodeProblem);
-  } else if (version.status !== 0) problems.push("Pi is not on PATH. Install Pi 1.5.0 or later first: https://pi.dev");
+  } else if (version.status !== 0) problems.push(setupMessages.piMissing);
   else if (!versionAtLeast(version.stdout, MIN_PI))
-    problems.push(`Pi 1.5.0 or later is needed (found ${version.stdout.trim()}).`);
+    problems.push(setupMessages.piTooOld.replace("{version}", () => version.stdout.trim()));
   return problems;
 }
 

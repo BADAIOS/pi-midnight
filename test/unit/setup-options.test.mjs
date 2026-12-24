@@ -62,7 +62,14 @@ const listed = (help) =>
 
 test("--help lists every option that setup reads, and changes nothing", () => {
   assert.ok(options.length >= 7, options.join(" "));
-  for (const args of [["--help"], ["-h"], ["--uninstall", "--help"], ["--answers", "choices.json", "-h"]]) {
+  for (const args of [
+    ["--help"],
+    ["-h"],
+    ["--uninstall", "--help"],
+    ["--answers", "choices.json", "-h"],
+    ["--answers", "-h"],
+    ["--answers", "--help"],
+  ]) {
     const done = run(args);
     assert.deepEqual([done.status, done.stderr, done.calls], [0, "", ""], args.join(" "));
     assert.deepEqual([done.left, done.settings], [UNTOUCHED, SETTINGS], args.join(" "));
@@ -85,6 +92,8 @@ test("a word setup does not know stops it before it changes anything, also besid
     [["--uninstall", "--keep-setting"], "--keep-setting"],
     [["--keep-setting", "--uninstall"], "--keep-setting"],
     [["--answers", "choices.json", "--reconfigur"], "--reconfigur"],
+    [["--answers", "choices.json", "--answers", "more.json"], "more.json"],
+    [["--answers", "--answers", "choices.json"], "choices.json"],
     [["check"], "check"],
     [["--check=yes"], "--check=yes"],
   ]) {

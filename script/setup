@@ -2,6 +2,7 @@
 # Install this package for Pi. See script/setup.mjs for all options.
 set -e
 cd "$(dirname "$0")/.."
+# Reading lib/messages.json takes Node, so this message is written here.
 command -v node >/dev/null 2>&1 || {
   echo "stop: Node is needed, and Pi needs version 22.19 or later: https://nodejs.org" >&2
   exit 1
@@ -10,12 +11,13 @@ command -v node >/dev/null 2>&1 || {
 # package-lock.json and may hoist jsonc-parser into a parent node_modules, so check Node resolution
 # rather than only the local node_modules directory.
 # --check, --help and a word setup does not know change nothing, so none of them installs the dependency. --check
-# reports it missing instead.
+# reports it missing instead. setup.mjs reads -h as help everywhere and takes one answers file, so this loop does too.
 installs=1
 file_next=0
+answers_seen=0
 for word in "$@"; do
   case "$file_next$word" in
-    1--*) ;;
+    1--* | 1-h) ;;
     1*)
       file_next=0
       continue
@@ -23,7 +25,10 @@ for word in "$@"; do
   esac
   file_next=0
   case "$word" in
-    --answers) file_next=1 ;;
+    --answers)
+      [ "$answers_seen" = 1 ] || file_next=1
+      answers_seen=1
+      ;;
     --reconfigure | --restore-vscode | --restore-pi-theme | --uninstall | --keep-settings) ;;
     *) installs=0 ;;
   esac
