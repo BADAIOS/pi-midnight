@@ -7,6 +7,7 @@
 - The change marks now need Git 2.31. The branch still shows with an older Git.
 - Show the error below a reply that failed or was cut off as a red error card, like Pi's other errors. It was plain red text.
 - `script/setup --check` writes `problem:` before each fault it finds. It wrote `missing:`, even when nothing was missing. When Node is too old, setup names the version Pi needs.
+- Setup keeps a Pi or VS Code settings file that is a link, and keeps the file's permissions. It used to replace the link with a plain file that other accounts could read.
 - `script/setup --answers FILE` keeps your saved theme, label and label color when the file leaves them out. It used to replace them with the defaults.
 - `script/setup --help` lists the options. Setup now stops at an option it doesn't know and changes nothing. A mistyped option used to install the package, and `--uninstall --keep-setting` used to delete your settings.
 

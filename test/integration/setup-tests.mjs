@@ -9,11 +9,13 @@ import { execFile, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -338,6 +340,51 @@ test("answers that leave out the theme, the label's text or its color keep the s
     assert.deepEqual(answer({ label: { color: "#FF0033" } }), { ...all, label: { text: "HOME", color: "#FF0033" } });
     assert.deepEqual(answer({ theme: "Midnight" }), { theme: "Midnight", label: { text: "HOME", color: "#FF0033" } });
     assert.equal(f.theme(), "Midnight");
+  } finally {
+    rmSync(f.base, { recursive: true, force: true });
+  }
+});
+
+test("settings files that are links stay links, and keep their mode, through install, restore and uninstall", () => {
+  const f = freshEnv();
+  try {
+    const kept = join(f.base, "dotfiles");
+    mkdirSync(kept);
+    const files = [
+      [join(f.agentDir, "settings.json"), join(kept, "pi.json")],
+      [f.vs, join(kept, "code.json")],
+    ];
+    for (const [path, target] of files) {
+      writeFileSync(target, readFileSync(path));
+      chmodSync(target, 0o600);
+      rmSync(path);
+      symlinkSync(target, path);
+    }
+    const linked = (when) => {
+      for (const [path, target] of files) {
+        assert.ok(lstatSync(path).isSymbolicLink(), `${path} is still a link ${when}`);
+        assert.equal(realpathSync(path), realpathSync(target), when);
+        assert.equal(statSync(target).mode & 0o777, 0o600, `${target} keeps its mode ${when}`);
+      }
+    };
+    const run = (...args) => {
+      const r = f.run(args);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+    };
+    const file = join(f.base, "answers.json");
+    writeFileSync(file, JSON.stringify({ theme: "Zenith", vscode: { terminalColors: true, font: false } }));
+    run("--answers", file);
+    linked("after the install");
+    assert.equal(JSON.parse(readFileSync(files[0][1], "utf8")).theme, "Zenith", "the linked file holds the change");
+    assert.notEqual(readFileSync(files[1][1], "utf8"), vscodeBefore);
+    run("--restore-vscode");
+    linked("after --restore-vscode");
+    assert.equal(readFileSync(files[1][1], "utf8"), vscodeBefore);
+    run("--reconfigure", "--answers", file);
+    run("--uninstall");
+    linked("after the uninstall");
+    assert.equal(readFileSync(files[1][1], "utf8"), vscodeBefore);
+    assert.equal(f.theme(), "dark");
   } finally {
     rmSync(f.base, { recursive: true, force: true });
   }

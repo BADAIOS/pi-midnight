@@ -57,6 +57,7 @@ import {
 import {
   canonicalPath,
   recordPath as installRecordPath,
+  linkedPath,
   needsUserTheme,
   ownedUserThemes,
   ownsUserTheme,
@@ -1169,7 +1170,7 @@ function restoreVscode() {
     const undone = undoVscode(path, target);
     // A file setup created, now holding nothing, goes too, so the folder is as it was.
     const empty = undone.text === undefined;
-    if (empty) rmSync(path, { force: true });
+    if (empty) rmSync(linkedPath(path), { force: true });
     else if (undone.text !== undone.current) writeTextAtomic(path, undone.text);
     record.vscodeTargets[path] = { previous: {}, declined: [...new Set([...(target.declined ?? []), ...groups])] };
     writeJsonAtomic(recordPath, record);
@@ -1512,7 +1513,7 @@ function uninstall() {
     try {
       const undone = undoVscode(path, target);
       // Removing an emptied color block changes the file even when no setting was put back.
-      if (undone.text === undefined) rmSync(path, { force: true });
+      if (undone.text === undefined) rmSync(linkedPath(path), { force: true });
       else if (undone.text !== undone.current) writeTextAtomic(path, undone.text);
       if (undone.restored.length)
         say(`Put back ${settingsCount(undone.restored.length)} that setup had changed in ${path}.`);
