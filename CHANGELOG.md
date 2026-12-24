@@ -4,6 +4,7 @@
 
 - Show the error below a reply that failed or was cut off as a red error card, like Pi's other errors. It was plain red text.
 - `script/setup --check` writes `problem:` before each fault it finds. It wrote `missing:`, even when nothing was missing. When Node is too old, setup names the version Pi needs.
+- `script/setup --answers FILE` keeps your saved theme, label and label color when the file leaves them out. It used to replace them with the defaults.
 - `script/setup --help` lists the options. Setup now stops at an option it doesn't know and changes nothing. A mistyped option used to install the package, and `--uninstall --keep-setting` used to delete your settings.
 
 ## [1.1.1] - 2026-12-22

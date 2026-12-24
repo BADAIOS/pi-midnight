@@ -38,7 +38,7 @@ You can also edit `pi-midnight.json` or supply an answers file. Reconfiguring pr
 
 ## Answers file
 
-`script/setup --answers FILE` reads your choices from a JSON file without asking about the theme or label. In a terminal, it can still ask about [VS Code settings](#vs-code-settings) you omit from `vscode` and the optional usage refresh described below.
+`script/setup --answers FILE` reads your choices from a JSON file without asking about the theme or label. A setting you leave out keeps its saved value, or its default when none is saved. In a terminal, it can still ask about [VS Code settings](#vs-code-settings) you omit from `vscode` and the optional usage refresh described below.
 
 For a white terminal without changing the editor, use:
 

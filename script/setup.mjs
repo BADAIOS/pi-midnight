@@ -1369,10 +1369,10 @@ async function install() {
         return false;
       }
     }
-    // Answers that leave out a setting setup never asks about keep the value already set.
-    for (const key of UNASKED)
-      if (!(key in settings) && loaded.settings[key] !== undefined)
-        settings = { ...settings, [key]: loaded.settings[key] };
+    // Answers that leave out a setting keep the value already set. The label's text and color are two settings.
+    if (settings.label && loaded.settings.label)
+      settings = { ...settings, label: { ...loaded.settings.label, ...settings.label } };
+    settings = { ...loaded.settings, ...settings };
     // The schema is always this version's, whatever the answers file says.
     const { schema: _schema, ...answered } = settings;
     settings = { schema: SETTINGS_SCHEMA, ...answered };

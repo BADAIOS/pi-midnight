@@ -316,6 +316,33 @@ test("answers that leave out folders or keepStatusColors keep them, and answers 
   }
 });
 
+test("answers that leave out the theme, the label's text or its color keep the saved ones", () => {
+  const f = freshEnv();
+  try {
+    let count = 0;
+    const answer = (given) => {
+      const file = join(f.base, `answers-${++count}.json`);
+      writeFileSync(file, JSON.stringify(given));
+      const r = f.run(["--answers", file]);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      const { schema: _schema, ...saved } = JSON.parse(readFileSync(join(f.agentDir, "pi-midnight.json"), "utf8"));
+      return saved;
+    };
+    assert.deepEqual(answer({ label: { text: "FIRST" } }), { label: { text: "FIRST" } }, "nothing saved, so defaults");
+    assert.equal(f.theme(), "Midnight");
+    const all = { theme: "Zenith", label: { text: "WORK", color: "#3B82F6" } };
+    assert.deepEqual(answer(all), all);
+    assert.deepEqual(answer({ vscode: { font: false } }), all, "neither given, so both kept");
+    assert.equal(f.theme(), "Zenith", "Pi keeps the saved theme");
+    assert.deepEqual(answer({ label: { text: "HOME" } }), { ...all, label: { text: "HOME", color: "#3B82F6" } });
+    assert.deepEqual(answer({ label: { color: "#FF0033" } }), { ...all, label: { text: "HOME", color: "#FF0033" } });
+    assert.deepEqual(answer({ theme: "Midnight" }), { theme: "Midnight", label: { text: "HOME", color: "#FF0033" } });
+    assert.equal(f.theme(), "Midnight");
+  } finally {
+    rmSync(f.base, { recursive: true, force: true });
+  }
+});
+
 test("an install stopped right after changing Pi's theme or VS Code's settings is still undone", () => {
   for (const step of ["pi-theme", "vscode-write"]) {
     const f = freshEnv();
