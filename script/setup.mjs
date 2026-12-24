@@ -4,10 +4,13 @@
 //   script/setup                  install, asking for the color theme and label when no settings exist
 //   script/setup --check          change nothing, and report what is missing
 //   script/setup --reconfigure    ask the theme and label questions again
-//   script/setup --answers FILE   take the answers from a JSON file instead of asking
+//   script/setup --answers FILE   read the choices from a JSON file
 //   script/setup --uninstall      remove what setup installed (add --keep-settings to keep pi-midnight.json)
 //   script/setup --restore-vscode put back the VS Code settings setup changed, and leave the rest installed
 //   script/setup --restore-pi-theme put back Pi's theme setting as it was before setup chose a theme
+//   script/setup --help           list these options and change nothing
+//
+// A word that is none of these stops setup before it changes anything.
 //
 // In Pi's settings file (settings.json in Pi's agent folder) setup changes only the value of the "theme" key (adding
 // the key when it is absent) and this package's entry in the package list, each as a text edit at that key.
@@ -91,6 +94,27 @@ const args = process.argv.slice(2);
 const has = (flag) => args.includes(flag);
 const answersAt = args.indexOf("--answers");
 const answersFile = answersAt >= 0 ? args[answersAt + 1] : undefined;
+// Both come before anything is read or changed. script/setup holds the same list of options.
+if (has("--help") || args.includes("-h")) {
+  console.log(setupMessages.setupHelp);
+  process.exit(0);
+}
+const OPTIONS = new Set([
+  "--check",
+  "--reconfigure",
+  "--answers",
+  "--restore-vscode",
+  "--restore-pi-theme",
+  "--uninstall",
+  "--keep-settings",
+]);
+const unknown = args.find(
+  (word, i) => !OPTIONS.has(word) && !(answersAt >= 0 && i === answersAt + 1 && !word.startsWith("--")),
+);
+if (unknown !== undefined) {
+  console.error(setupMessages.setupUnknownOption.replace("{option}", () => unknown));
+  process.exit(2);
+}
 const mode = has("--check")
   ? "check"
   : has("--uninstall")
@@ -191,12 +215,16 @@ function pi(...piArgs) {
 
 function prerequisites() {
   const problems = [];
-  const nodeMajor = Number(process.versions.node.split(".")[0]);
-  if (nodeMajor < MIN_NODE) problems.push(`Node ${MIN_NODE} or later is needed (found ${process.versions.node}).`);
+  const found = process.versions.node;
+  const nodeProblem = setupMessages.nodeTooOld.replace("{version}", () => found);
+  if (Number(found.split(".")[0]) < MIN_NODE) problems.push(nodeProblem);
   const version = pi("--version");
-  if (version.status !== 0) problems.push("Pi is not on PATH. Install Pi 1.5.0 or later first: https://pi.dev");
+  // Pi that is installed and does not start on a Node older than it needs is not missing.
+  if (version.status !== 0 && !version.error && !versionAtLeast(found, [22, 19, 0])) {
+    if (!problems.includes(nodeProblem)) problems.push(nodeProblem);
+  } else if (version.status !== 0) problems.push(setupMessages.piMissing);
   else if (!versionAtLeast(version.stdout, MIN_PI))
-    problems.push(`Pi 1.5.0 or later is needed (found ${version.stdout.trim()}).`);
+    problems.push(setupMessages.piTooOld.replace("{version}", () => version.stdout.trim()));
   return problems;
 }
 
@@ -998,7 +1026,7 @@ function check({ settingsRequired = true } = {}) {
   let ok = true;
   const bad = (line) => {
     ok = false;
-    report.push(`missing: ${line}`);
+    report.push(`problem: ${line}`);
   };
   for (const problem of prerequisites()) bad(problem);
   if (!gitAvailable()) report.push("note: git is not on PATH, so the status line shows no branch.");

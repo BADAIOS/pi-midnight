@@ -9,23 +9,33 @@ pi-midnight replaces [Pi](https://pi.dev)'s standard footer with a model line an
 - macOS or Linux.
 - [Pi](https://pi.dev) 1.5.0 or later.
 - Node 22.19 or later, which Pi needs, and npm.
-- Git to clone the repository, or [a source archive](#install-without-cloning). Showing the branch on the status line requires Git 2.11 or later.
+- Git 2.11 or later to show the branch on the status line. To [choose your own label and color](#choose-your-label-and-color), you also need Git to clone the repository, or [a source archive](#install-without-cloning).
 
 ## Install
 
 ```sh
-git clone https://github.com/BADAIOS/pi-midnight.git
+pi install npm:pi-midnight
+```
+
+Start `pi`, open `/settings`, select **Theme** and choose Midnight or Zenith. The status line and the model line work with any theme.
+
+### Choose your label and color
+
+To pick your own label and label color, set up from a copy of the repository instead:
+
+```sh
+git clone https://github.com/benjamindubin/pi-midnight.git
 cd pi-midnight
 script/setup
 ```
 
-Press Enter to keep the defaults (Midnight, your login name, and amber), or pick Zenith and your own label and accent color. If you already ran `pi install npm:pi-midnight`, setup keeps that installation. Otherwise, Pi loads the package from this folder, so keep it in place.
+Press Enter to keep the defaults (Midnight, your login name, and amber), or pick Zenith and your own label and color. The label color also colors headings, the bracket beside your messages and the VS Code accents. If you already ran `pi install npm:pi-midnight`, setup keeps that installation. Otherwise, Pi loads the package from this folder, so keep it in place.
 
 Setup asks before changing [VS Code colors, font, box drawing or terminal titles](docs/settings.md#vs-code-settings). For the optional JetBrains Mono font, setup can use Homebrew on macOS. If you use Codex, setup may also offer to [refresh usage while Pi is closed](docs/reference.md#the-scheduled-refresh).
 
 ### Install without cloning
 
-On GitHub, open [Releases](https://github.com/BADAIOS/pi-midnight/releases) and download the source archive for [`v1.1.1`](https://github.com/BADAIOS/pi-midnight/releases/tag/v1.1.1) rather than the `main` branch, which may hold unreleased code. Extract it, run `script/setup` in that folder and keep the folder in place.
+On GitHub, open [Releases](https://github.com/benjamindubin/pi-midnight/releases) and download the source archive for [`v1.1.2`](https://github.com/benjamindubin/pi-midnight/releases/tag/v1.1.2) rather than the `main` branch, which may hold unreleased code. Extract it, run `script/setup` in that folder and keep the folder in place.
 
 ## Use
 
@@ -39,18 +49,19 @@ Run setup commands from the folder you cloned or extracted. pi-midnight adds no 
 
 | Command or key | What it does |
 |---|---|
-| `script/setup` | Installs pi-midnight and sets up the theme, label and accent color |
-| `script/setup --reconfigure` | Changes the theme, label or accent color and revisits VS Code choices |
+| `script/setup` | Installs pi-midnight and sets up the theme, label and label color |
+| `script/setup --reconfigure` | Changes the theme, label or label color and revisits VS Code choices |
 | `script/setup --answers FILE` | Reads [setup choices](docs/settings.md#answers-file) from a JSON file |
 | `script/setup --check` | Checks the installation and reports differences without changing anything |
 | `script/setup --restore-pi-theme` | Restores your previous Pi theme if Midnight or Zenith is still selected |
 | `script/setup --restore-vscode` | Restores the VS Code settings that setup or Pi changed |
 | `script/setup --uninstall` | Undoes setup's changes without [removing the npm package](#uninstall) |
+| `script/setup --help` | Lists these options without changing anything |
 | `script/setup --uninstall --keep-settings` | Undoes setup's changes but keeps `pi-midnight.json` |
-| [`pi-midnight-usage --write`](docs/reference.md#pi-midnight-usage) | Saves one ChatGPT usage reading from Codex |
+| [`bin/pi-midnight-usage --write`](docs/reference.md#pi-midnight-usage) | Saves one ChatGPT usage reading from Codex |
 | Ctrl+O | Expands or collapses tool output |
 
-To change folder labels, status colors or tool displays, edit [pi-midnight.json](docs/settings.md#pi-midnightjson), then run `/reload` in Pi. If you edit [label or card colors](docs/settings.md#activity-colors), run `script/setup` first.
+To change folder labels, status colors or tool displays, edit [pi-midnight.json](docs/settings.md#pi-midnightjson), then run `/reload` in Pi. If you edit [label or activity colors](docs/settings.md#activity-colors), run `script/setup` first.
 
 ### Read the status and model lines
 
@@ -64,7 +75,7 @@ For ChatGPT, run `/login openai-codex` in Pi and select a model tagged `[openai-
 
 If the brackets beside your messages look broken in VS Code, set `terminal.integrated.gpuAcceleration` to `"auto"` in VS Code's settings. Pi [asks once](docs/settings.md#the-question-inside-pi) to do this for you, but it can't see the setting over a remote connection.
 
-For help, run `script/setup --check`. If you open an issue, include your Pi version, terminal, theme and steps to reproduce the problem. Replace private paths and text with examples.
+If you set up from a copy of the repository, run `script/setup --check` there. It reports what is wrong and changes nothing. If you open an issue, include your Pi version, terminal, theme and steps to reproduce the problem. Replace private paths and text with examples.
 
 ## Limits
 
@@ -100,3 +111,9 @@ If you used npm alone and never ran setup, run only that removal command. If you
 Restart Pi when you're done.
 
 If [uninstall](docs/reference.md#uninstall) reports a change it couldn't undo, fix the cause and run it again.
+
+## Works well with
+
+These packages work beside pi-midnight. Each is optional: pi-midnight needs none of them, and none of them needs pi-midnight.
+
+- [pi-claude-sub](https://github.com/benjamindubin/pi-claude-sub) lets Pi use a Claude subscription. The model line then shows how much of your Claude plan is left.

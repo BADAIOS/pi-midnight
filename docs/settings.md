@@ -8,11 +8,11 @@ pi-midnight keeps your choices in `pi-midnight.json` in Pi's agent folder. That 
 |---|---|---|---|
 | `theme` | The theme setup selects in Pi: `Midnight` (dark) or `Zenith` (light) | `Midnight` | Yes |
 | `label.text` | The short name that starts the status line | Your login name, as the system reports it | Yes |
-| `label.color` | Your accent color, such as `#FF0033`. It colors the label on the status line, headings in replies, the labels of the packages whose [activity color](for-package-authors.md#activity-colors) is `label`, the bracket beside your own messages, and optional VS Code accents | Amber `#FFB347` | Yes |
+| `label.color` | Your label color, such as `#FF0033`. It colors the label on the status line, headings in replies, the labels of the packages whose [activity color](for-package-authors.md#activity-colors) is `label`, the bracket beside your own messages, and optional VS Code accents | Amber `#FFB347` | Yes |
 | `folders` | A list of `{ "path", "text", "color" }`: a label and color for a folder and every folder below it | No folder labels | No |
 | `keepStatusColors` | Status keys for extensions whose text should keep its original colors. Other extensions' status text appears in gray. Context meters keep their own colors. | None | No |
 | `keepToolDisplays` | Tool names that keep their own display instead of a card. A short name such as `search` also matches a prefixed one such as `mcp__server__search` | None | No |
-| `activityColors` | A map from a package's npm name to a label color for its cards, such as `#168A7A` | None | No |
+| `activityColors` | A map from a package's npm name to a label color for its cards, such as `#168A7A`. Zenith darkens a color that is too light to read on white | None | No |
 | `localProviders` | A map from a provider id to `true` or `false`. `true` treats the provider as local unless a usage snapshot or OAuth sign-in applies, and `false` turns off automatic local detection for that provider | Automatic detection for zero-cost models on a local, LAN, or tailnet (private Tailscale network) server | No |
 | `codexUsageFile` | Where the [ChatGPT usage file](for-package-authors.md#chatgpt-usage-file) goes: an absolute path, a path starting with `~/`, or `false` for no file | `pi-midnight/openai-codex-usage.json` in the state folder (`$XDG_STATE_HOME` when it is an absolute path, else `~/.local/state`) | No |
 | `usageRefreshMinutes` | How often the [scheduled refresh](reference.md#the-scheduled-refresh) runs `pi-midnight-usage --write`, in whole minutes. `0` removes the job at the next setup | `15` | No |
@@ -52,7 +52,7 @@ For a white terminal without changing the editor, use:
 
 Add `"usageRefreshJob": true` to install the [scheduled refresh](reference.md#the-scheduled-refresh) of the ChatGPT usage file, or `false` to leave it out and remove one setup installed before. Setup does not save this key in `pi-midnight.json`. If you omit it, setup can ask in a terminal when Codex and a supported scheduler are available.
 
-Without a terminal and without `--answers`, setup installs the package and selects the theme. It saves no answers and leaves VS Code alone. If no answers are saved yet, it prints the defaults the status line uses. Saved answers stay in effect.
+Without a terminal and without `--answers`, setup installs the package and selects the theme. It saves no answers and changes nothing new in VS Code. If your theme or label color changed since setup last set the VS Code colors, it puts your earlier VS Code colors back. If no answers are saved yet, it prints the defaults the status line uses. Saved answers stay in effect.
 
 ## Tool displays
 
@@ -96,7 +96,7 @@ Setup asks about settings that differ. With `--reconfigure`, it also revisits se
 | Question | Answers key | What changes | If you press Enter |
 |---|---|---|---|
 | Terminal colors | `vscode.terminalColors` | A black terminal for `Midnight` or a white one for `Zenith`, with matching text, 16 shell colors, and cursor and selection colors from `label.color`. Setup sets `terminal.integrated.minimumContrastRatio` to `1` so VS Code leaves those colors alone. | Yes |
-| Terminal font | `vscode.font` | `terminal.integrated.fontFamily`, to JetBrains Mono. Setup asks macOS whether it can use the font. If the font is missing, setup installs it with `brew install --cask font-jetbrains-mono` only when Homebrew confirms the font package is absent. If the files exist but macOS cannot use the font, setup and `--check` point to Font Book. Setup does not install a second copy. | Yes |
+| Terminal font | `vscode.font` | `terminal.integrated.fontFamily`, to JetBrains Mono. Setup asks macOS whether it can use the font. If the font is missing, setup installs it on macOS with `brew install --cask font-jetbrains-mono`, and only when Homebrew confirms the font package is absent. On Linux it links to the download. If the files exist but macOS cannot use the font, setup and `--check` point to Font Book. Setup does not install a second copy. | Yes |
 | Terminal box drawing | `vscode.glyphs` | Offered only when `terminal.integrated.gpuAcceleration` is `"off"` or `terminal.integrated.customGlyphs` is `false`. Sets whichever is disabled to `"auto"` or `true` so VS Code draws seamless user-message brackets and box lines itself. | Yes |
 | Window colors | `vscode.window` | `Midnight` uses black surfaces and dark gray borders. `Zenith` selects VS Code's built-in `Light Modern` theme for syntax and controls, with a white editor and light gray side bar and tabs. Both take their accents from `label.color` (amber by default, adjusted for readability in `Zenith`). | No |
 | Terminal tab title | `vscode.tabTitle` | `terminal.integrated.tabs.title`, to `"${sequence}"`, so VS Code shows the session name in its terminal side panel. Setup shows the current value before asking. | No |

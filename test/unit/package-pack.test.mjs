@@ -17,7 +17,7 @@ test("the npm metadata matches the repository and the license in the lockfile", 
   if (manifest.visibility === "private") assert.equal(pkg.private, true);
   assert.equal(pkg.license, manifest.license === "proprietary" ? "SEE LICENSE IN LICENSE" : manifest.license);
   assert.equal(lock.packages[""].license, pkg.license);
-  assert.equal(pkg.repository.url, "git+https://github.com/BADAIOS/pi-midnight.git");
+  assert.equal(pkg.repository.url, "git+https://github.com/benjamindubin/pi-midnight.git");
   assert.ok(pkg.keywords.includes("pi-package"));
   assert.equal(pkg.bin["pi-midnight-usage"], "bin/pi-midnight-usage");
   for (const host of ["@earendil-works/pi-coding-agent", "@earendil-works/pi-tui"]) {
