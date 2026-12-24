@@ -3,15 +3,32 @@
 set -e
 cd "$(dirname "$0")/.."
 command -v node >/dev/null 2>&1 || {
-  echo "stop: Node 20 or later is needed: https://nodejs.org" >&2
+  echo "stop: Node is needed, and Pi needs version 22.19 or later: https://nodejs.org" >&2
   exit 1
 }
 # Setup's own dependency is jsonc-parser, for VS Code's settings file. A packed install has no
 # package-lock.json and may hoist jsonc-parser into a parent node_modules, so check Node resolution
 # rather than only the local node_modules directory.
-# --check changes nothing, so it never installs the dependency. It reports the dependency missing instead.
-case " $* " in *" --check "*) check_only=1 ;; *) check_only=0 ;; esac
-if [ "$check_only" = 0 ] && ! node --input-type=module -e 'await import("jsonc-parser")' >/dev/null 2>&1; then
+# --check, --help and a word setup does not know change nothing, so none of them installs the dependency. --check
+# reports it missing instead.
+installs=1
+file_next=0
+for word in "$@"; do
+  case "$file_next$word" in
+    1--*) ;;
+    1*)
+      file_next=0
+      continue
+      ;;
+  esac
+  file_next=0
+  case "$word" in
+    --answers) file_next=1 ;;
+    --reconfigure | --restore-vscode | --restore-pi-theme | --uninstall | --keep-settings) ;;
+    *) installs=0 ;;
+  esac
+done
+if [ "$installs" = 1 ] && ! node --input-type=module -e 'await import("jsonc-parser")' >/dev/null 2>&1; then
   if [ -f package-lock.json ]; then
     command -v npm >/dev/null 2>&1 || {
       echo "stop: npm is needed to install setup's dependency." >&2

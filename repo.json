@@ -1,8 +1,8 @@
 {
   "schema": "badaios.repo.v1",
   "name": "pi-midnight",
-  "description": "Gives Pi dark and light themes, a status line with model and usage details, expandable tool cards, and animated marks.",
-  "version": "1.1.1",
+  "description": "Midnight (dark) and Zenith (light) themes for Pi, with a status line, model and usage details, and expandable tool cards.",
+  "version": "1.1.2",
   "visibility": "public",
   "license": "MIT",
   "badaios_settings": "none",

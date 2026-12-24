@@ -31,6 +31,6 @@ test("package.json and repo.json carry the same one-sentence description", () =>
   assert.equal(manifest, repo);
   assert.equal(
     repo,
-    "Gives Pi dark and light themes, a status line with model and usage details, expandable tool cards, and animated marks.",
+    "Midnight (dark) and Zenith (light) themes for Pi, with a status line, model and usage details, and expandable tool cards.",
   );
 });

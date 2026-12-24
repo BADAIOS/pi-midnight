@@ -2,8 +2,7 @@
 // Each package gets the repository's own publint and a stand-in gh that reports the repository's visibility.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { processTempDir, tempDir } from "../helpers/temp-dir.mjs";
@@ -71,11 +70,10 @@ function packageDir(
  * @param {string} dir
  * @param {string[]} args
  * @param {Record<string, string>} [env]  variables for the run; PATH replaces the one with the stand-in gh
- * @param {string} [checker]  the script to run, check-package.mjs unless a test runs a changed copy
  */
-function run(dir, args = [], env = {}, checker = script) {
+function run(dir, args = [], env = {}) {
   const path = `${fakeBin}${delimiter}${process.env.PATH}`;
-  const result = spawnSync(process.execPath, [checker, ...args], {
+  const result = spawnSync(process.execPath, [script, ...args], {
     cwd: dir,
     encoding: "utf8",
     env: { ...process.env, NODE_OPTIONS: "", PATH: path, FAKE_GH_PRIVATE: "false", FAKE_GH_ERROR: "", ...env },
@@ -155,21 +153,7 @@ test("the required fields are checked", () => {
   assert.deepEqual(problems(renamed).slice(0, 1), ["package.json name pi-other is not repo.json name pi-example"]);
 });
 
-test("the name starts with pi-, and a name with the private fleet prefix never publishes", () => {
-  // The script holds only the prefix's SHA-256, so this test names nothing either: it runs a copy whose fingerprint
-  // is that of a stand-in prefix, and checks that the copy refuses a name with that prefix.
-  const source = readFileSync(script, "utf8");
-  const fingerprint = source.match(/const PRIVATE_PREFIX = "([0-9a-f]{64})";/)?.[1];
-  assert.ok(fingerprint, "check-package.mjs holds the private prefix as a SHA-256 fingerprint");
-  const dir = packageDir({ name: "standin-example" });
-  const copy = join(tempDir("check-package-copy-"), "check-package.mjs");
-  writeFileSync(copy, source.replace(fingerprint, createHash("sha256").update("standin").digest("hex")));
-  const fleet = run(dir, [], {}, copy).problems;
-  assert.ok(
-    fleet.includes("package.json name standin-example uses the private fleet prefix, which never publishes to npm"),
-    fleet.join("\n"),
-  );
-  assert.ok(!fleet.some((problem) => problem.includes("must start with pi-")), "one refusal for the name");
+test("the name starts with pi-", () => {
   const plain = problems(packageDir({ name: "example" }));
   assert.ok(plain.includes("package.json name example must start with pi-"), plain.join("\n"));
 });

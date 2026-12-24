@@ -3,7 +3,6 @@
 // across package.json, repo.json and CHANGELOG.md, and Pi's host packages as peer dependencies. With --release, the
 // package must not be private and the GitHub repository must be public.
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
@@ -15,9 +14,6 @@ const HOST = [
   "typebox",
 ];
 const RESOURCES = ["extensions", "skills", "prompts", "themes"];
-// The SHA-256 of the maintainer's private fleet prefix, so this file never names it. A name that starts with that
-// prefix and a hyphen never publishes.
-const PRIVATE_PREFIX = "375c5ac0c7b6d5e5ee427d0aec82c7c107afffaa0524913b187b792686d5d49a";
 /** The well-known text each SPDX id's LICENSE file carries. @type {Record<string, RegExp>} */
 const LICENSE_TEXT = {
   MIT: /\bMIT License\b/,
@@ -38,10 +34,7 @@ const pkg = JSON.parse(read("package.json"));
 const repo = JSON.parse(read("repo.json"));
 
 if (pkg.name !== repo.name) problems.push(`package.json name ${pkg.name} is not repo.json name ${repo.name}`);
-const prefix = String(pkg.name).split("-")[0];
-if (createHash("sha256").update(prefix).digest("hex") === PRIVATE_PREFIX)
-  problems.push(`package.json name ${pkg.name} uses the private fleet prefix, which never publishes to npm`);
-else if (!String(pkg.name).startsWith("pi-")) problems.push(`package.json name ${pkg.name} must start with pi-`);
+if (!String(pkg.name).startsWith("pi-")) problems.push(`package.json name ${pkg.name} must start with pi-`);
 const heading = read("CHANGELOG.md").match(/^## \[(\d+\.\d+\.\d+)\](?: - (\S+))?/m);
 for (const [where, version] of [
   ["repo.json", repo.version],

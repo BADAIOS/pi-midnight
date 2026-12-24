@@ -14,14 +14,14 @@ The Midnight theme names these built-in activity colors:
 | `activity.skill` | `#FF6A2B` | A skill: the model reads a `SKILL.md`, or you run `/skill:name` |
 | `activity.tool` | `#B9C0C9` | Every other tool's card |
 
-Two activity keys follow `label`, the accent you choose with `label.color` in `pi-midnight.json`. Both themes adjust the accent for contrast just as the status line does.
+Two activity keys follow `label`, the label color you choose with `label.color` in `pi-midnight.json`. Both themes adjust that color for contrast just as the status line does.
 
 | Var | Color | Activity |
 |---|---|---|
-| `activity.header` | `label` | Headers that opt in to the shared accent |
+| `activity.header` | `label` | Headers that opt in to the label color |
 | `activity.todo-list` | `label` | A to-do list label. The theme does not draw the list. |
 
-For a header that should follow the accent, use `activityColor(theme, packageName) ?? activityColor(theme, "header")`. This checks your package's own color first, so an explicit override wins. If neither key exists, use your usual readable color. For other cards, read just your package's key.
+For a header that should follow the label color, use `activityColor(theme, packageName) ?? activityColor(theme, "header")`. This checks your package's own color first, so an explicit override wins. If neither key exists, use your usual readable color. For other cards, read just your package's key.
 
 A package's own color goes in `activityColors` in `pi-midnight.json`, a map from package name to color:
 
@@ -155,7 +155,7 @@ Every row of the panel is exactly the available width, on the theme's `toolPendi
 | State | `starting`, `running 12.0s`, `running in background 1m 5s`, `finished in background · 2m 3s · exit 0`, or the time it took and how it ended. |
 | Narrow width | The title is truncated to make room for the time. If fewer than 12 columns remain for the title, or fewer than its full width when it is shorter than 12 columns, the time moves to its own row, indented three columns. |
 | Tag | `NAME:` in capitals, bold, in your activity color, then a space, at the start of the title, so a glance shows which package's work it is. pi-midnight's own command boxes are Pi's shell and carry no tag. |
-| Mark | Running model work, such as a delegated agent or a review run, shows the model provider's animated mark from [Shared marks](#shared-marks): `markAt(markIdFor(provider, model), Date.now())`. Other running work shows `●`. When it ends: `✓` finished, `✗` failed, `↗` moved to or started in the background. Background work that ended shows `✓`, `✗`, or `?` for an unknown outcome. |
+| Mark | Running model work, such as a delegated agent or a review run, shows the animated mark of the company that makes the model, from [Shared marks](#shared-marks): `markAt(markIdFor(provider, model), Date.now())`. Other running work shows `●`. When it ends: `✓` finished, `✗` failed, `↗` moved to or started in the background. Background work that ended shows `✓`, `✗`, or `?` for an unknown outcome. |
 | Second row | After the edge bar and its space, indent three more spaces to line up with the tag. Show the command in `muted`, starting with `$ ` and the first line. When expanded, wrap the full command. |
 | Background tag | For a background job, show three spaces and `→ background job ` followed by the first 8 characters of its id. Keep the running color (`blue` var or `accent` token) for this tag even when the edge bar changes color. |
 | Closed | Those rows, plus the first error line of failed work in `error`. Closed is the default. |
@@ -175,7 +175,7 @@ How a panel updates:
 
 If you redistribute the shared marks, card colors or subscription usage reader, include the copyright and permission notice from the [MIT license](../LICENSE) with your copy.
 
-Pi's working line shows an animated mark for the model provider. Use the same mark beside each background or delegated agent running that provider's model.
+Pi's working line shows an animated mark for the company that makes the model. Use the same mark beside each background or delegated agent that runs one of its models.
 
 The marks live in one file, `lib/provider-marks.mjs`. It depends on nothing. `lib/provider-marks.json` records its version and sha256:
 

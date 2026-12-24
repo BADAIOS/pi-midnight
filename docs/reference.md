@@ -46,7 +46,7 @@ Use `/name` to show the session name in your terminal title. Unnamed sessions ke
 
 ## Model line
 
-The name beside the model and the animated mark identify the model provider. pi-midnight checks the model name first, then the provider id. If neither matches, Pi keeps its spinner and shows the registered provider name beside the model, or the provider id if no name is registered.
+The name beside the model and the animated mark identify the company that makes the model. pi-midnight checks the model name first, then the provider id. If neither matches, Pi keeps its spinner and shows the registered provider name beside the model, or the provider id if no name is registered.
 
 Model names from Anthropic, OpenAI, xAI, DeepSeek, Meta, Moonshot AI, Alibaba, OpenBMB, and Z.ai take that company's color, and Google models cycle through Google's four logo colors. Any deep brand color below 4.5:1 contrast against the theme's background is mixed toward the theme's text color until it reaches 4.5:1.
 
@@ -64,7 +64,7 @@ On a narrow line, the session id disappears first. The allowance figures then dr
 | ChatGPT (`openai` or `openai-codex`) | Pi sign-in | plan and allowance left for each reported window, or `subscription` if no figures are available. pi-midnight checks the signed-in Codex program first, then Pi's OpenAI Codex sign-in. |
 | Any other subscription sign-in | Pi sign-in | `subscription` |
 | Any provider used with an API key, such as OpenAI, Anthropic, or OpenRouter | API key | `api billing` |
-| A zero-cost model on a local, LAN, or tailnet server | local server | `local @ <computer>`, or `local` when no computer name is found. Priced models behind a local proxy keep `api billing`. Set [`localProviders`](settings.md#pi-midnightjson) to override a provider. |
+| A zero-cost model on a local, LAN, or tailnet (private Tailscale network) server | local server | `local @ <computer>`, or `local` when no computer name is found. Priced models behind a local proxy keep `api billing`. Set [`localProviders`](settings.md#pi-midnightjson) to override a provider. |
 | A provider package that publishes its own usage on the `subscription-usage` event | the package | plan and allowance left, as the package reports them |
 
 A separate allowance for one model shows only its name and the percentage left. The [ChatGPT usage file](for-package-authors.md#chatgpt-usage-file) lets other programs read the figures.
@@ -102,7 +102,7 @@ For models on either Pi sign-in, pi-midnight checks these sources in order:
 
    A small `/bin/sh` keeper starts Codex in a process group of its own, and only the keeper signals that group. pi-midnight asks the keeper to end Codex once it has an answer, an error, no answer after Codex has exited and its output has ended, no answer after 10 seconds, or a stop. The keeper's part is to send TERM to the group: Codex and whatever Codex started that stayed in it.
 
-   Once Codex has exited, or one second after that request, pi-midnight closes the keeper's pipe, and the keeper's part is to send KILL to the group, itself included. The pipe normally closes after about 11 seconds or sooner. That 11-second mark is a nominal deadline for telling the keeper to send KILL, not a bound on pipe closure or on how long Codex runs. Sending KILL does not confirm that the processes have stopped.
+   Once Codex has exited, or one second after that request, pi-midnight closes the keeper's pipe, and the keeper sends KILL to the group, itself included. A reading that gets no answer is therefore told to end after about 11 seconds. pi-midnight does not check that the processes have stopped.
 
    When Pi's process ends, however it ends, the pipe closes too. A process that started a session of its own has left the group and is out of reach.
 2. Pi's OpenAI Codex sign-in (`/login openai-codex`). This works without the Codex command-line program.
@@ -191,7 +191,7 @@ pi-midnight draws a message again only when Pi needs it at a new width, not at e
 
 ## Headings and inline code
 
-In Midnight and Zenith, reply headings use the same color as your status label. Both themes adjust your choice for contrast when necessary. Inline code takes the folder name's color. Links and list bullets are amber, and code blocks keep Pi's code colors.
+In Midnight and Zenith, reply headings use the same color as your status label. Both themes adjust your choice for contrast when necessary. Inline code takes the folder name's color. Links and list bullets are amber, and code blocks use the theme's own code colors.
 
 A label color other than amber reaches headings through the copies of Midnight and Zenith that `script/setup` writes. With the package installed by `pi install` alone, without `script/setup`, headings stay amber.
 
@@ -199,7 +199,7 @@ A folder label's color changes the status line and the bracket inside that folde
 
 ## Tool cards
 
-A closed file-tool card shows its title, path, status, and requested read range. Click it or press Ctrl+O to open its body. For a write with non-whitespace content, an expanded card shows the source with Pi's syntax colors when the file type is recognized. Markdown keeps its source markers, and literal backslashes stay literal. Empty writes show `(empty file)`. Whitespace-only writes show `(whitespace-only source)`.
+A closed file-tool card shows its title, path, status, and requested read range. Click it or press Ctrl+O to open its body. For a write with non-whitespace content, an expanded card shows the source in the theme's code colors when the file type is recognized. Markdown keeps its source markers, and literal backslashes stay literal. Empty writes show `(empty file)`. Whitespace-only writes show `(whitespace-only source)`.
 
 Read, skill, search, find, and list cards show their output once. Edit cards show Pi's colored result diff, without serialized metadata or the routine success receipt. Edit cards do not preview changes from the filesystem before a result arrives.
 
@@ -294,6 +294,8 @@ The check also says when the last reading failed because the Codex program's Cha
 | The scheduled refresh | Stops the `pi-midnight-usage-refresh` job and removes its files after confirming the job is inactive or gone. On Linux, a refresh that the timer started earlier may finish. If setup cannot confirm that the job stopped, it keeps the files and undo entry and reports the problem. Run uninstall again to retry. The ChatGPT usage file stays. |
 
 Setup counts the font as its own only when Homebrew said it did not have the font package before setup started installing it. Uninstall then removes it if Homebrew has it at that time, also when setup was stopped during the install or could not ask Homebrew afterwards. When Homebrew cannot be asked, uninstall leaves the font, says why, and exits with an error, so you can run it again. A copy you installed yourself stays.
+
+Setup stops with exit code 2 at an option it doesn't know, before it changes anything. A mistyped `--keep-settings` therefore removes nothing. `script/setup --help` lists the options.
 
 If something cannot be put back, uninstall says what and exits with an error. Fix the cause and run `script/setup --uninstall` again.
 
