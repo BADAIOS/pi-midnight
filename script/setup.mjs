@@ -2,7 +2,7 @@
 // Install, check, reconfigure, or uninstall this package for Pi. Safe to run more than once.
 //
 //   script/setup                  install, asking for the color theme and label when no settings exist
-//   script/setup --check          change nothing, and report what is missing
+//   script/setup --check          change nothing, and report each problem
 //   script/setup --reconfigure    ask the theme and label questions again
 //   script/setup --answers FILE   read the choices from a JSON file
 //   script/setup --uninstall      remove what setup installed (add --keep-settings to keep pi-midnight.json)
