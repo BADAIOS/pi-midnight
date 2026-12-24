@@ -929,27 +929,29 @@ test("a later job end for the same job redraws the open card again, so it shows 
   assert.equal(store.get(JOB).exitCode, 3);
 });
 
-test("after session_shutdown, drawing an old background card starts no timer", () => {
-  mock.timers.enable({ apis: ["setInterval"] });
-  try {
-    const cards = createCommandCardRenderers({ now: () => STARTED });
-    let invalidated = 0;
-    const res = cards.renderers.renderResult(
-      movedResult(),
-      { expanded: false, isPartial: false },
-      plainTheme,
-      ctx({ command: "npm test" }, { invalidate: () => invalidated++ }),
-    );
-    res.render(100);
-    mock.timers.tick(20_000); // undrawn long enough to stop and wait to be drawn again
-    cards.stop(); // session_shutdown
-    const before = invalidated;
-    res.render(100); // Pi draws the old card once more
-    mock.timers.tick(5000);
-    assert.equal(invalidated, before, "the old card's timer did not start again");
-  } finally {
-    mock.timers.reset();
-  }
+test("after session_shutdown, drawing an old background card starts no timer", (t) => {
+  // A clock made here, because Node 22's mock clock keeps an interval that clears itself.
+  const live = new Map();
+  t.mock.method(globalThis, "setInterval", (fn) => {
+    const timer = { unref() {} };
+    live.set(timer, fn);
+    return timer;
+  });
+  t.mock.method(globalThis, "clearInterval", (timer) => live.delete(timer));
+  const cards = createCommandCardRenderers({ now: () => STARTED });
+  const res = cards.renderers.renderResult(
+    movedResult(),
+    { expanded: false, isPartial: false },
+    plainTheme,
+    ctx({ command: "npm test" }, { invalidate: () => {} }),
+  );
+  res.render(100);
+  assert.equal(live.size, 1, "a drawn card has a timer");
+  for (let second = 0; second < 20; second++) for (const run of [...live.values()]) run();
+  assert.equal(live.size, 0, "an undrawn card stops its own timer and waits to be drawn again");
+  cards.stop(); // session_shutdown
+  res.render(100); // Pi draws the old card once more
+  assert.equal(live.size, 0, "the old card's timer did not start again");
 });
 
 // What a copy of a command box holds. The edge bar and the marks are characters, so a copy that reaches them takes
