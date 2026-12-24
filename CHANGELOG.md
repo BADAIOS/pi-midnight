@@ -6,6 +6,7 @@
 - In a folder with a Git setting it does not know, pi-midnight shows the branch with `[no marks]`, as the [reference](docs/reference.md#git-marks) describes.
 - The change marks now need Git 2.31. The branch still shows with an older Git.
 - Show the error below a reply that failed or was cut off as a red error card, like Pi's other errors. It was plain red text.
+- `"codexUsageFile": false` holds when another setting in `pi-midnight.json` is invalid. The ChatGPT usage file used to be written then.
 - A model run through Ollama or llama.cpp shows its own company's name and mark. All of them were shown as Meta's.
 - `script/setup --check` writes `problem:` before each fault it finds. It wrote `missing:`, even when nothing was missing. When Node is too old, setup names the version Pi needs.
 - Setup keeps a Pi or VS Code settings file that is a link, and keeps the file's permissions. It used to replace the link with a plain file that other accounts could read.

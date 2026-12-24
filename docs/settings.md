@@ -14,7 +14,7 @@ pi-midnight keeps your choices in `pi-midnight.json` in Pi's agent folder. That 
 | `keepToolDisplays` | Tool names that keep their own display instead of a card. A short name such as `search` also matches a prefixed one such as `mcp__server__search` | None | No |
 | `activityColors` | A map from a package's npm name to a label color for its cards, such as `#168A7A`. Zenith darkens a color that is too light to read on white | None | No |
 | `localProviders` | A map from a provider id to `true` or `false`. `true` treats the provider as local unless a usage snapshot or OAuth sign-in applies, and `false` turns off automatic local detection for that provider | Automatic detection for zero-cost models on a local, LAN, or tailnet (private Tailscale network) server | No |
-| `codexUsageFile` | Where the [ChatGPT usage file](for-package-authors.md#chatgpt-usage-file) goes: an absolute path, a path starting with `~/`, or `false` for no file | `pi-midnight/openai-codex-usage.json` in the state folder (`$XDG_STATE_HOME` when it is an absolute path, else `~/.local/state`) | No |
+| `codexUsageFile` | Where the [ChatGPT usage file](for-package-authors.md#chatgpt-usage-file) goes: an absolute path, a path starting with `~/`, or `false` for no file, even when another setting is invalid | `pi-midnight/openai-codex-usage.json` in the state folder (`$XDG_STATE_HOME` when it is an absolute path, else `~/.local/state`) | No |
 | `usageRefreshMinutes` | How often the [scheduled refresh](reference.md#the-scheduled-refresh) runs `pi-midnight-usage --write`, in whole minutes. `0` removes the job at the next setup | `15` | No |
 
 This example keeps the `task_list` tool's own display and gives cards from `example-cards` a green label:
