@@ -2,6 +2,9 @@
 
 ## [1.1.2] - 2026-12-24
 
+- **Security:** opening a folder in Pi could start a program from that folder, because the status line runs `git status` there. The folder's own Git config could name one. A plain `git clone` does not copy such a config, but an archive or a shared folder can hold one. With a relative or an empty entry on `PATH`, a program named `git` in the folder could run too, also in a clone. Versions 1.0.0 to 1.1.1 are affected. pi-midnight now turns the config's programs off for its own Git calls, and looks for Git only in the absolute entries of `PATH`.
+- In a folder with a Git setting it does not know, pi-midnight shows the branch with `[no marks]`, as the [reference](docs/reference.md#git-marks) describes.
+- The change marks now need Git 2.31. The branch still shows with an older Git.
 - Show the error below a reply that failed or was cut off as a red error card, like Pi's other errors. It was plain red text.
 - `script/setup --check` writes `problem:` before each fault it finds. It wrote `missing:`, even when nothing was missing. When Node is too old, setup names the version Pi needs.
 - `script/setup --answers FILE` keeps your saved theme, label and label color when the file leaves them out. It used to replace them with the defaults.

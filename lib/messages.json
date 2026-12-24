@@ -24,6 +24,7 @@
   "folderLabels": "Set folder labels and status colors in {path}. See docs/settings.md.",
   "unfilteredThemes": "Pi's settings still load the package's own Midnight and Zenith themes beside your copies. Run script/setup.",
   "fontSettingUnchanged": "Left VS Code's terminal font unchanged.",
+  "gitUnread": "no marks",
   "setupHelp": "script/setup [options]\n\nInstalls pi-midnight for Pi, or updates it. It asks for a theme, label and label color when none are saved.\n\n  --check             report what works and what differs, and change nothing\n  --reconfigure       choose the theme, label and label color again\n  --answers FILE      read the choices from a JSON file\n  --restore-pi-theme  put back the Pi theme you had before\n  --restore-vscode    put back the VS Code settings that setup or Pi changed\n  --uninstall         undo setup's changes and remove pi-midnight.json\n  --keep-settings     with --uninstall, keep pi-midnight.json\n  -h, --help          show this text and change nothing",
   "nodeTooOld": "Pi needs Node 22.19 or later (found {version}).",
   "piMissing": "Pi is not on PATH. Install Pi 1.5.0 or later first: https://pi.dev",
