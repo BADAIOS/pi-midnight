@@ -11,6 +11,7 @@
 - A model run through Ollama or llama.cpp shows its own company's name and mark. All of them were shown as Meta's.
 - `script/setup --check` writes `problem:` before each fault it finds. It wrote `missing:`, even when nothing was missing. When Node is too old, setup names the version Pi needs.
 - Setup keeps a Pi or VS Code settings file that is a link, and keeps the file's permissions. It used to replace the link with a plain file that other accounts could read.
+- `script/setup --restore-vscode` names a VS Code settings file that it cannot read and still restores the others. It used to end with a stack trace.
 - `script/setup --answers FILE` keeps your saved theme, label and label color when the file leaves them out. It used to replace them with the defaults.
 - `script/setup --help` lists the options. Setup now stops at an option it doesn't know and changes nothing. A mistyped option used to install the package, and `--uninstall --keep-setting` used to delete your settings.
 

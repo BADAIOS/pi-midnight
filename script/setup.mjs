@@ -1165,15 +1165,24 @@ function restoreVscode() {
   record.vscodeTargets ??= {};
   const { GROUPS } = vscodeHelpers();
   let any = false;
+  let restored = false;
+  let failed = false;
   for (const [path, target] of Object.entries(record.vscodeTargets)) {
     const groups = GROUPS.filter((g) => appliedKeys(target, g).length);
     if (!groups.length) continue;
     any = true;
-    const undone = undoVscode(path, target);
-    // A file setup created, now holding nothing, goes too, so the folder is as it was.
-    const empty = undone.text === undefined;
-    if (empty) rmSync(linkedPath(path), { force: true });
-    else if (undone.text !== undone.current) writeTextAtomic(path, undone.text);
+    let undone;
+    try {
+      undone = undoVscode(path, target);
+      // A file setup created, now holding nothing, goes too, so the folder is as it was.
+      if (undone.text === undefined) rmSync(linkedPath(path), { force: true });
+      else if (undone.text !== undone.current) writeTextAtomic(path, undone.text);
+    } catch (error) {
+      say(message("vscodeRestoreFailed", { path, detail: errorText(error) }));
+      failed = true;
+      continue;
+    }
+    restored = true;
     record.vscodeTargets[path] = { previous: {}, declined: [...new Set([...(target.declined ?? []), ...groups])] };
     writeJsonAtomic(recordPath, record);
     const names = groups.map(
@@ -1183,7 +1192,7 @@ function restoreVscode() {
     say(
       `Put back ${settingsCount(undone.restored.length)} in ${path} to the values you had before: ${names.join(", ")}.`,
     );
-    if (empty) say(`Setup had created ${path}, so it removed it again.`);
+    if (undone.text === undefined) say(`Setup had created ${path}, so it removed it again.`);
     if (undone.kept.length)
       say(
         `Left ${settingsCount(undone.kept.length)} you changed after setup as you set them: ${undone.kept.join(", ")}.`,
@@ -1193,9 +1202,11 @@ function restoreVscode() {
     say("Setup has not changed any VS Code settings, so there is nothing to put back.");
     return true;
   }
-  say("Pi's theme and everything else stay installed. Setup won't offer these VS Code settings again unless you");
-  say("run script/setup --reconfigure.");
-  return true;
+  if (restored) {
+    say("Pi's theme and everything else stay installed. Setup won't offer these VS Code settings again unless you");
+    say("run script/setup --reconfigure.");
+  }
+  return !failed;
 }
 
 // pi-midnight.json is this package's own answers file, so new answers may replace it. When the old file could not

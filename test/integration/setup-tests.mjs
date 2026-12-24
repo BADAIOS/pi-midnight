@@ -345,6 +345,39 @@ test("answers that leave out the theme, the label's text or its color keep the s
   }
 });
 
+test("--restore-vscode names a VS Code file it cannot read, and still puts the other one back", () => {
+  const f = freshEnv();
+  try {
+    const file = join(f.base, "answers.json");
+    writeFileSync(file, JSON.stringify({ vscode: { terminalColors: true, font: false } }));
+    const other = join(f.base, "other-settings.json");
+    writeFileSync(other, vscodeBefore);
+    assert.equal(f.run(["--answers", file]).status, 0);
+    assert.equal(f.run(["--answers", file], { PI_MIDNIGHT_VSCODE_SETTINGS: other }).status, 0);
+    const good = readFileSync(f.vs, "utf8");
+    const broken = good.replace("13,", "13,,");
+    writeFileSync(f.vs, broken);
+    const r = f.run(["--restore-vscode"]);
+    assert.equal(r.status, 1);
+    assert.equal(r.stderr, "", "no stack trace");
+    assert.ok(r.stdout.includes(`VS Code settings were not put back:`) && r.stdout.includes(f.vs), r.stdout);
+    assert.equal(readFileSync(f.vs, "utf8"), broken, "the broken file is left alone");
+    assert.equal(readFileSync(other, "utf8"), vscodeBefore, "the other file is back");
+    writeFileSync(f.vs, good);
+    chmodSync(f.base, 0o500);
+    const refused = f.run(["--restore-vscode"]);
+    chmodSync(f.base, 0o700);
+    assert.equal(refused.status, 1);
+    assert.equal(refused.stderr, "", "no stack trace when the file cannot be written");
+    assert.ok(refused.stdout.includes("VS Code settings were not put back:"), refused.stdout);
+    assert.equal(readFileSync(f.vs, "utf8"), good);
+    assert.equal(f.run(["--restore-vscode"]).status, 0, "it works once the file is repaired");
+    assert.equal(readFileSync(f.vs, "utf8"), vscodeBefore);
+  } finally {
+    rmSync(f.base, { recursive: true, force: true });
+  }
+});
+
 test("settings files that are links stay links, and keep their mode, through install, restore and uninstall", () => {
   const f = freshEnv();
   try {
