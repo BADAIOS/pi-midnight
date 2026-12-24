@@ -49,6 +49,7 @@ import { findCodexProgram } from "../lib/subscription-usage-reader.mjs";
 import {
   DEFAULT_REFRESH_MINUTES,
   installUsageRefreshJob,
+  lastingNode,
   removeUsageRefreshJob,
   usageRefreshJob,
   usageRefreshJobState,
@@ -1075,6 +1076,7 @@ function check({ settingsRequired = true } = {}) {
     if (job.unreadable.length)
       for (const { path, detail } of job.unreadable) bad(message("refreshCheckUnreadable", { path, detail }));
     else if (job.missing.length) bad(message("refreshCheckMissing", { files: job.missing.join(", ") }));
+    else if (job.gone.length) bad(message("refreshCheckProgramGone", { programs: job.gone.join(", ") }));
     else if (job.state === "unknown")
       bad(message("refreshCheckUnknown", { state, command: refreshJob.status.join(" "), detail: job.detail }));
     else if (job.state !== "running") bad(message("refreshCheckNotRunning", { state, files }));
@@ -1243,7 +1245,7 @@ function refreshJobFor(minutes) {
     platform: process.platform,
     home: homedir(),
     uid: process.getuid?.() ?? 0,
-    node: process.execPath,
+    node: lastingNode(process.execPath),
     command: join(registration().root, "bin", "pi-midnight-usage"),
     minutes,
     env: process.env,
