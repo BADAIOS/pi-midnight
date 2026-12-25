@@ -122,3 +122,29 @@ test("every documented command is still accepted", () => {
     assert.doesNotMatch(done.stdout + done.stderr, /Unknown option/, `${args}`);
   }
 });
+
+test("setup starts no program from the folder it is started in", () => {
+  const opened = tempDir("setup-opened-");
+  const ran = join(opened, "ran");
+  mkdirSync(join(opened, "node_modules/.bin"), { recursive: true });
+  for (const folder of [opened, join(opened, "node_modules/.bin")])
+    for (const name of ["dirname", "node", "pi", "git", "npm"])
+      writeFileSync(join(folder, name), `#!/bin/sh\necho ${name} >> "${ran}"\n`, { mode: 0o755 });
+  const usual = [resolve(process.execPath, ".."), "/usr/bin", "/bin"].join(delimiter);
+  for (const PATH of [`./node_modules/.bin:${usual}`, `:${usual}`, `.:${usual}:`]) {
+    const env = { HOME: opened, PATH };
+    const done = spawnSync(join(repo, "script/setup"), ["--help"], { cwd: opened, encoding: "utf8", env });
+    assert.equal(existsSync(ran) ? readFileSync(ran, "utf8") : "", "", PATH);
+    assert.equal(done.status, 0, done.stderr);
+  }
+});
+
+test("setup finds its own package when CDPATH names another folder", () => {
+  // `cd` looks a relative path up in CDPATH first.
+  const other = tempDir("setup-cdpath-");
+  mkdirSync(join(other, "script"));
+  const PATH = [resolve(process.execPath, ".."), "/usr/bin", "/bin"].join(delimiter);
+  const env = { HOME: other, CDPATH: `${other}:.`, PATH };
+  const done = spawnSync("script/setup", ["--help"], { cwd: repo, encoding: "utf8", env });
+  assert.equal(done.status, 0, done.stderr);
+});

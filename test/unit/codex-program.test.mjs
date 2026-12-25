@@ -2,9 +2,9 @@
 // the real one, and test/helpers/pi-runtime.mjs puts a stand-in that exits at once first on PATH for every other test.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { quotaMetadata } from "../../lib/quota.mjs";
 import {
@@ -772,5 +772,39 @@ test("the controller publishes the program's figures for an `openai` model with 
   } finally {
     slow.remove();
     rmSync(cache2, { recursive: true, force: true });
+  }
+});
+
+test("the Codex program runs none of the opened folder's programs, and does not start in that folder", async () => {
+  // As npm installs it: `env` looks for Node on PATH, where a relative or an empty entry means the current folder.
+  const dir = tempDir("codex-by-env-");
+  const [bin, opened] = [join(dir, "bin"), join(dir, "opened")];
+  mkdirSync(bin);
+  mkdirSync(join(opened, "node_modules/.bin"), { recursive: true });
+  const [ran, seen] = [join(dir, "ran"), join(dir, "seen.json")];
+  const program = join(bin, "codex");
+  writeFileSync(
+    program,
+    `#!/usr/bin/env node\nrequire("node:fs").writeFileSync(${JSON.stringify(seen)}, JSON.stringify([process.cwd(), process.env.PATH, process.env.KEPT]));\n`,
+    { mode: 0o755 },
+  );
+  for (const folder of [opened, join(opened, "node_modules/.bin")])
+    writeFileSync(join(folder, "node"), `#!/bin/sh\necho ran >> "${ran}"\n`, { mode: 0o755 });
+  const usual = `${dirname(process.execPath)}:/usr/bin:/bin`;
+  const before = { cwd: process.cwd(), path: process.env.PATH };
+  process.env.KEPT = "yes";
+  process.chdir(opened);
+  try {
+    for (const PATH of [`./node_modules/.bin:${usual}`, `:${usual}`, `.:${usual}:`]) {
+      process.env.PATH = PATH;
+      await assert.rejects(readCodexProgram({ command: program }), /unavailable/);
+      assert.ok(!existsSync(ran), PATH);
+      assert.deepEqual(JSON.parse(readFileSync(seen, "utf8")), ["/", usual, "yes"], PATH);
+      rmSync(seen);
+    }
+  } finally {
+    process.chdir(before.cwd);
+    process.env.PATH = before.path;
+    delete process.env.KEPT;
   }
 });

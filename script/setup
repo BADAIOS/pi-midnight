@@ -1,7 +1,12 @@
 #!/bin/sh
 # Install this package for Pi. See script/setup.mjs for all options.
 set -e
-cd "$(dirname "$0")/.."
+unset CDPATH
+# Not with `dirname`: a relative or an empty entry on PATH could take it from the folder that setup is started in.
+case "$0" in
+  */*) cd "${0%/*}/.." ;;
+  *) cd .. ;;
+esac
 # Reading lib/messages.json takes Node, so this message is written here.
 command -v node >/dev/null 2>&1 || {
   echo "stop: Node is needed, and Pi needs version 22.19 or later: https://nodejs.org" >&2
