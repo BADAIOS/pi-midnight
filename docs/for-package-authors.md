@@ -180,7 +180,7 @@ Pi's working line shows an animated mark for the company that makes the model. U
 The marks live in one file, `lib/provider-marks.mjs`. It depends on nothing. `lib/provider-marks.json` records its version and sha256:
 
 ```json
-{ "file": "provider-marks.mjs", "version": "1.2.0", "sha256": "<the file's sha256>" }
+{ "file": "provider-marks.mjs", "version": "1.2.1", "sha256": "<the file's sha256>" }
 ```
 
 To show marks in your package:
@@ -206,7 +206,7 @@ What the file exports:
 How `markIdFor` chooses:
 
 1. **The model name first.** For a recognizable family such as `claude`, `gpt`, or `gemini`, `markIdFor` chooses that company's mark even through a local runner or subscription bridge.
-2. **Then the provider.** A name that names no company, such as a model released after this file, gets its provider's company mark, so a new model needs no update here. A provider id counts when it starts with the company's id (`anthropic`, `openai`, `xai`, `google`, `meta`) or contains the company's or its models' name anywhere (`my-claude-bridge` shows the Claude mark, `my-codex-proxy` the GPT mark). The short ids `xai`, `meta`, and `zai` count only at the start, and `glm`, `z-ai`, and `z.ai` count only as a separate part of the id, such as `local-glm` or `team-z-ai`.
+2. **Then the provider.** A name that names no company, such as a new model's, gets its provider's company mark. A provider id counts when it starts with the company's id (`anthropic`, `openai`, `xai`, `google`, `meta`) or contains the company's or its models' name anywhere (`my-claude-bridge` shows the Claude mark, `my-codex-proxy` the GPT mark). The short ids `xai`, `meta`, and `zai` count only at the start, and `glm`, `z-ai`, and `z.ai` count only as a separate part of the id, such as `local-glm` or `team-z-ai`. Local runners such as `ollama` and `llama.cpp` do not count as Llama.
 3. **Otherwise none.** A model and provider that name no company get no mark, and the display shows Pi's spinner. A mark is never guessed.
 
 Show a mark only for work a model does. Work no model does, such as a shell command, keeps its status sign.
@@ -252,7 +252,7 @@ After each pass's last lookup, `identify` requires the same `modelRegistry`, pro
 - **Sign-in problems.** When the Codex program's ChatGPT sign-in does not work and no other source gives figures, the result's `reason` is the exported `CODEX_SIGN_IN_EXPIRED` or `CODEX_SIGN_IN_MISSING`.
 - **Collection.** The reader uses the Codex program's figures if it reports an account and Pi's OpenAI Codex sign-in does not contradict it. Otherwise the reader tries Pi's OpenAI Codex sign-in for the same source key. If that fails, it can still use the program's figures without proof of the account.
 - **Proof.** `accountProof` compares the account a reading came from with the account the caller's token names: `proven` when they match, `refused` when both are known and differ, `unproven` otherwise. A Grok reading is always proven. `presentReading` turns a refused reading into an unavailable one.
-- **Codex helper.** The helper is `codex app-server`. A `/bin/sh` keeper leads the helper's process group. Only the keeper signals that group. Once the reading has an outcome, the reader requests shutdown through the keeper's control pipe. The keeper sends SIGTERM to its group. The reader closes the pipe when the keeper reports that the helper exited or after `KILL_GRACE_MS`, whichever comes first. Closing the pipe tells the keeper to send SIGKILL to its group, including itself.
+- **Codex helper.** The helper is `codex app-server`. It runs in the folder `/` with only the absolute entries of `PATH`, so the current folder chooses nothing that it starts. A `/bin/sh` keeper leads the helper's process group. Only the keeper signals that group. Once the reading has an outcome, the reader requests shutdown through the keeper's control pipe. The keeper sends SIGTERM to its group. The reader closes the pipe when the keeper reports that the helper exited or after `KILL_GRACE_MS`, whichever comes first. Closing the pipe tells the keeper to send SIGKILL to its group, including itself.
 
   `CODEX_PROGRAM_TIMEOUT_MS` (10,000 ms) plus `KILL_GRACE_MS` (1,000 ms) is the nominal deadline for closing the pipe. It does not bound the helper's lifetime. The reading settles when the reader sees the keeper exit or `KILL_GRACE_MS` after pipe closure. The keeper may not yet have sent SIGKILL, and sending it does not confirm that the processes stopped. The helper's exit counts as no answer only after its output ends.
 

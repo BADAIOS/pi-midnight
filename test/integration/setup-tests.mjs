@@ -9,11 +9,13 @@ import { execFile, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -311,6 +313,111 @@ test("answers that leave out folders or keepStatusColors keep them, and answers 
       assert.deepEqual(answer(`${key}-emptied`, { [key]: [] })[key], [], `${key}: given empty, so emptied`);
       assert.deepEqual(answer(`${key}-omitted-again`, {})[key], [], `${key}: an empty list is kept too`);
     }
+  } finally {
+    rmSync(f.base, { recursive: true, force: true });
+  }
+});
+
+test("answers that leave out the theme, the label's text or its color keep the saved ones", () => {
+  const f = freshEnv();
+  try {
+    let count = 0;
+    const answer = (given) => {
+      const file = join(f.base, `answers-${++count}.json`);
+      writeFileSync(file, JSON.stringify(given));
+      const r = f.run(["--answers", file]);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      const { schema: _schema, ...saved } = JSON.parse(readFileSync(join(f.agentDir, "pi-midnight.json"), "utf8"));
+      return saved;
+    };
+    assert.deepEqual(answer({ label: { text: "FIRST" } }), { label: { text: "FIRST" } }, "nothing saved, so defaults");
+    assert.equal(f.theme(), "Midnight");
+    const all = { theme: "Zenith", label: { text: "WORK", color: "#3B82F6" } };
+    assert.deepEqual(answer(all), all);
+    assert.deepEqual(answer({ vscode: { font: false } }), all, "neither given, so both kept");
+    assert.equal(f.theme(), "Zenith", "Pi keeps the saved theme");
+    assert.deepEqual(answer({ label: { text: "HOME" } }), { ...all, label: { text: "HOME", color: "#3B82F6" } });
+    assert.deepEqual(answer({ label: { color: "#FF0033" } }), { ...all, label: { text: "HOME", color: "#FF0033" } });
+    assert.deepEqual(answer({ theme: "Midnight" }), { theme: "Midnight", label: { text: "HOME", color: "#FF0033" } });
+    assert.equal(f.theme(), "Midnight");
+  } finally {
+    rmSync(f.base, { recursive: true, force: true });
+  }
+});
+
+test("--restore-vscode names a VS Code file it cannot read, and still puts the other one back", () => {
+  const f = freshEnv();
+  try {
+    const file = join(f.base, "answers.json");
+    writeFileSync(file, JSON.stringify({ vscode: { terminalColors: true, font: false } }));
+    const other = join(f.base, "other-settings.json");
+    writeFileSync(other, vscodeBefore);
+    assert.equal(f.run(["--answers", file]).status, 0);
+    assert.equal(f.run(["--answers", file], { PI_MIDNIGHT_VSCODE_SETTINGS: other }).status, 0);
+    const good = readFileSync(f.vs, "utf8");
+    const broken = good.replace("13,", "13,,");
+    writeFileSync(f.vs, broken);
+    const r = f.run(["--restore-vscode"]);
+    assert.equal(r.status, 1);
+    assert.equal(r.stderr, "", "no stack trace");
+    assert.ok(r.stdout.includes(`VS Code settings were not put back:`) && r.stdout.includes(f.vs), r.stdout);
+    assert.equal(readFileSync(f.vs, "utf8"), broken, "the broken file is left alone");
+    assert.equal(readFileSync(other, "utf8"), vscodeBefore, "the other file is back");
+    writeFileSync(f.vs, good);
+    chmodSync(f.base, 0o500);
+    const refused = f.run(["--restore-vscode"]);
+    chmodSync(f.base, 0o700);
+    assert.equal(refused.status, 1);
+    assert.equal(refused.stderr, "", "no stack trace when the file cannot be written");
+    assert.ok(refused.stdout.includes("VS Code settings were not put back:"), refused.stdout);
+    assert.equal(readFileSync(f.vs, "utf8"), good);
+    assert.equal(f.run(["--restore-vscode"]).status, 0, "it works once the file is repaired");
+    assert.equal(readFileSync(f.vs, "utf8"), vscodeBefore);
+  } finally {
+    rmSync(f.base, { recursive: true, force: true });
+  }
+});
+
+test("settings files that are links stay links, and keep their mode, through install, restore and uninstall", () => {
+  const f = freshEnv();
+  try {
+    const kept = join(f.base, "dotfiles");
+    mkdirSync(kept);
+    const files = [
+      [join(f.agentDir, "settings.json"), join(kept, "pi.json")],
+      [f.vs, join(kept, "code.json")],
+    ];
+    for (const [path, target] of files) {
+      writeFileSync(target, readFileSync(path));
+      chmodSync(target, 0o600);
+      rmSync(path);
+      symlinkSync(target, path);
+    }
+    const linked = (when) => {
+      for (const [path, target] of files) {
+        assert.ok(lstatSync(path).isSymbolicLink(), `${path} is still a link ${when}`);
+        assert.equal(realpathSync(path), realpathSync(target), when);
+        assert.equal(statSync(target).mode & 0o777, 0o600, `${target} keeps its mode ${when}`);
+      }
+    };
+    const run = (...args) => {
+      const r = f.run(args);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+    };
+    const file = join(f.base, "answers.json");
+    writeFileSync(file, JSON.stringify({ theme: "Zenith", vscode: { terminalColors: true, font: false } }));
+    run("--answers", file);
+    linked("after the install");
+    assert.equal(JSON.parse(readFileSync(files[0][1], "utf8")).theme, "Zenith", "the linked file holds the change");
+    assert.notEqual(readFileSync(files[1][1], "utf8"), vscodeBefore);
+    run("--restore-vscode");
+    linked("after --restore-vscode");
+    assert.equal(readFileSync(files[1][1], "utf8"), vscodeBefore);
+    run("--reconfigure", "--answers", file);
+    run("--uninstall");
+    linked("after the uninstall");
+    assert.equal(readFileSync(files[1][1], "utf8"), vscodeBefore);
+    assert.equal(f.theme(), "dark");
   } finally {
     rmSync(f.base, { recursive: true, force: true });
   }

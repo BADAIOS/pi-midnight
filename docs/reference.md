@@ -17,7 +17,7 @@ See [Settings](settings.md) to change your setup. [For package authors](for-pack
 
 When the line is too narrow for both halves, the right half moves to a second row.
 
-pi-midnight reads git in the background, with `git status --porcelain=2 --branch` and `git stash list`, never while drawing. Without git, the status line leaves the branch out.
+pi-midnight reads git in the background, never while drawing. It runs `git --version`, `git config --list`, `git status` and `git rev-list`, and `git symbolic-ref` when it reads only the branch. Without git, the status line leaves the branch out.
 
 If another package draws its own context meter and says so, pi-midnight draws none while that meter is on the status line, and that meter keeps its own colors. [Context meter](for-package-authors.md#context-meter) has the event.
 
@@ -39,6 +39,41 @@ In `WORK  my-project | fix-login on * main [!?^]`, the branch is `main`. The mar
 | `?` | Untracked files |
 | `^` | Commits ahead of the upstream branch |
 | `v` | Commits behind the upstream branch |
+
+A folder's own Git config can name programs that `git status` starts, and Pi reads the status as soon as it opens a folder. pi-midnight therefore reads the changes only when it knows every setting that the folder's config gives. For these reads it turns off every filter, the file-system monitor (`core.fsmonitor`), hooks, and fetching of missing objects. It checks no signatures. The filters in your own Git config, such as Git LFS, are off too, because the folder decides which files they read and what they start.
+
+So the marks can differ in two ways from what `git status` shows in a terminal:
+
+- Uncommitted changes inside a submodule do not set `!`. A submodule at another commit does.
+- In a repository that uses Git LFS, `!` shows right after you clone it, although nothing changed, until you or a tool runs `git status` there. It also shows after a file is saved without changes. The same can happen with any other filter, such as git-crypt.
+
+The branch appears with `[no marks]` in place of the marks when pi-midnight cannot read the changes safely:
+
+- The folder's config gives a setting that pi-midnight does not know.
+- The folder's config or your own defines a filter whose name is empty or holds a space, an equals sign, a control character, or a character outside ASCII.
+- The folder's config is too large to read whole, or to turn off.
+- Git is older than 2.31.
+- Git is older than 2.45, and the folder's config or your own sets up a partial clone.
+- Git cannot read the changes this way, or takes longer than 3 seconds.
+
+`git config --list --show-scope --includes` lists every setting. Those marked `system`, `global` or `command` are yours. Of these, only the names of your filters and a partial clone can leave the marks out. On macOS, `unknown` marks the settings that come with Apple's Git. All others are the folder's.
+
+pi-midnight looks for Git only in the absolute entries of `PATH`, and hands only those on to Git. A relative or an empty entry names the folder you open, which must not choose the program. When no absolute entry holds Git, the status line leaves the branch out.
+
+Git starts in `/` and goes to the folder from there. Of your environment it gets only these variables:
+
+- `PATH`, `LD_LIBRARY_PATH` and `DYLD_LIBRARY_PATH`, with their absolute entries.
+- `HOME`, `XDG_CONFIG_HOME`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and Apple's `DEVELOPER_DIR`, when they hold an absolute path.
+- `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CEILING_DIRECTORIES`, `GIT_DISCOVERY_ACROSS_FILESYSTEM` and `SUDO_UID`.
+- `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_COUNT`, and the numbered `GIT_CONFIG_KEY_` and `GIT_CONFIG_VALUE_` variables.
+
+In the first two groups, a relative path would lead into the folder you open. The marks ignore every other variable, such as `GIT_INDEX_FILE`, and the settings you give with `git -c` when you start Pi through Git. If your Git needs another variable to run, the status line leaves the branch out.
+
+pi-midnight cannot protect Pi itself. On Linux, a relative or an empty entry in `LD_LIBRARY_PATH` lets Node load a library from the folder you start Pi in, before any package loads. A line such as `export LD_LIBRARY_PATH=/x:$LD_LIBRARY_PATH` leaves an empty entry when the variable was not set before.
+
+All of this is a fixed promise of pi-midnight, so no setting turns it off. `test/unit/git-status.test.mjs` proves it.
+
+One known limit. pi-midnight reads the folder's config once, then runs `git status`. A folder that does not change between the two is safe. But someone who can write to the folder's Git config while pi-midnight reads it, for example on a shared or synced folder that another computer or a sync client writes, can add a filter in that moment that `git status` then runs. A later version closes this. Until then, treat a folder another party can write while you use it as one you do not trust.
 
 ### Terminal title
 
@@ -98,7 +133,7 @@ For both chat and usage figures with one Pi sign-in, run `/login openai-codex` a
 
 For models on either Pi sign-in, pi-midnight checks these sources in order:
 
-1. The Codex command-line program: the first file named `codex` that you may run, in the folders your `PATH` names by absolute path, in order. pi-midnight skips empty and relative `PATH` entries, so a shell with `.` in its `PATH` can pick a different `codex`. It looks again when `PATH` changes, and at most every 30 seconds otherwise. pi-midnight starts `codex app-server`, asks it for the rate limits, and ends it. This was checked with codex-cli 0.167.0. The program does not need to be open.
+1. The Codex command-line program: the first runnable `codex` in the absolute folders your `PATH` names. pi-midnight skips empty and relative `PATH` entries, so a shell with `.` in its `PATH` can pick a different `codex`. It looks again when `PATH` changes, otherwise at most every 30 seconds. pi-midnight starts `codex app-server` in `/`, with only the absolute `PATH` entries, asks for the rate limits, and ends it. No setting changes which entries count. This is a fixed promise, and `test/unit/codex-program.test.mjs` proves it. Checked with codex-cli 0.167.0. The program need not be open.
 
    A small `/bin/sh` keeper starts Codex in a process group of its own, and only the keeper signals that group. pi-midnight asks the keeper to end Codex once it has an answer, an error, no answer after Codex has exited and its output has ended, no answer after 10 seconds, or a stop. The keeper's part is to send TERM to the group: Codex and whatever Codex started that stayed in it.
 
@@ -274,7 +309,9 @@ Setup reinstalls a job it installed before, so a changed interval takes effect. 
 
 Setup records the interval it asked for as pending. The interval becomes the confirmed one only when the scheduler reports the job running after the install. Setup asks launchd with `launchctl print` whether it has the job loaded, or systemd with `systemctl --user show` whether the timer is active. It builds that query from the platform and the job's name, never from the install record.
 
-`script/setup --check` reports the confirmed interval. While a new one is pending, it says the current interval is unknown, and reports the last confirmed interval when there is one. It fails when a job file is missing or cannot be inspected, when the job is not loaded (macOS) or not active (Linux), or when the scheduler cannot say. It also fails while a timer is starting or stopping. The check reports the schedule, not whether runs succeed. With `codexUsageFile` set to `false`, the check says the job is scheduled but its runs write no file.
+`script/setup --check` reports the confirmed interval. While a new one is pending, it says the current interval is unknown, and reports the last confirmed interval when there is one. It fails when a job file is missing or cannot be inspected, when Node or the usage command is no longer where the job runs it, when the job is not loaded (macOS) or not active (Linux), or when the scheduler cannot say. It also fails while a timer is starting or stopping.
+
+The check reports the schedule, not whether runs succeed. With `codexUsageFile` set to `false`, the check says the job is scheduled but its runs write no file.
 
 The check also says when the last reading failed because the Codex program's ChatGPT sign-in has expired or is missing. It reads the saved result and does not ask Codex again.
 

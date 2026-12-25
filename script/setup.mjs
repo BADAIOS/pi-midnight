@@ -2,7 +2,7 @@
 // Install, check, reconfigure, or uninstall this package for Pi. Safe to run more than once.
 //
 //   script/setup                  install, asking for the color theme and label when no settings exist
-//   script/setup --check          change nothing, and report what is missing
+//   script/setup --check          change nothing, and report each problem
 //   script/setup --reconfigure    ask the theme and label questions again
 //   script/setup --answers FILE   read the choices from a JSON file
 //   script/setup --uninstall      remove what setup installed (add --keep-settings to keep pi-midnight.json)
@@ -49,6 +49,7 @@ import { findCodexProgram } from "../lib/subscription-usage-reader.mjs";
 import {
   DEFAULT_REFRESH_MINUTES,
   installUsageRefreshJob,
+  lastingNode,
   removeUsageRefreshJob,
   usageRefreshJob,
   usageRefreshJobState,
@@ -57,6 +58,7 @@ import {
 import {
   canonicalPath,
   recordPath as installRecordPath,
+  linkedPath,
   needsUserTheme,
   ownedUserThemes,
   ownsUserTheme,
@@ -1074,6 +1076,7 @@ function check({ settingsRequired = true } = {}) {
     if (job.unreadable.length)
       for (const { path, detail } of job.unreadable) bad(message("refreshCheckUnreadable", { path, detail }));
     else if (job.missing.length) bad(message("refreshCheckMissing", { files: job.missing.join(", ") }));
+    else if (job.gone.length) bad(message("refreshCheckProgramGone", { programs: job.gone.join(", ") }));
     else if (job.state === "unknown")
       bad(message("refreshCheckUnknown", { state, command: refreshJob.status.join(" "), detail: job.detail }));
     else if (job.state !== "running") bad(message("refreshCheckNotRunning", { state, files }));
@@ -1162,15 +1165,24 @@ function restoreVscode() {
   record.vscodeTargets ??= {};
   const { GROUPS } = vscodeHelpers();
   let any = false;
+  let restored = false;
+  let failed = false;
   for (const [path, target] of Object.entries(record.vscodeTargets)) {
     const groups = GROUPS.filter((g) => appliedKeys(target, g).length);
     if (!groups.length) continue;
     any = true;
-    const undone = undoVscode(path, target);
-    // A file setup created, now holding nothing, goes too, so the folder is as it was.
-    const empty = undone.text === undefined;
-    if (empty) rmSync(path, { force: true });
-    else if (undone.text !== undone.current) writeTextAtomic(path, undone.text);
+    let undone;
+    try {
+      undone = undoVscode(path, target);
+      // A file setup created, now holding nothing, goes too, so the folder is as it was.
+      if (undone.text === undefined) rmSync(linkedPath(path), { force: true });
+      else if (undone.text !== undone.current) writeTextAtomic(path, undone.text);
+    } catch (error) {
+      say(message("vscodeRestoreFailed", { path, detail: errorText(error) }));
+      failed = true;
+      continue;
+    }
+    restored = true;
     record.vscodeTargets[path] = { previous: {}, declined: [...new Set([...(target.declined ?? []), ...groups])] };
     writeJsonAtomic(recordPath, record);
     const names = groups.map(
@@ -1180,7 +1192,7 @@ function restoreVscode() {
     say(
       `Put back ${settingsCount(undone.restored.length)} in ${path} to the values you had before: ${names.join(", ")}.`,
     );
-    if (empty) say(`Setup had created ${path}, so it removed it again.`);
+    if (undone.text === undefined) say(`Setup had created ${path}, so it removed it again.`);
     if (undone.kept.length)
       say(
         `Left ${settingsCount(undone.kept.length)} you changed after setup as you set them: ${undone.kept.join(", ")}.`,
@@ -1190,9 +1202,11 @@ function restoreVscode() {
     say("Setup has not changed any VS Code settings, so there is nothing to put back.");
     return true;
   }
-  say("Pi's theme and everything else stay installed. Setup won't offer these VS Code settings again unless you");
-  say("run script/setup --reconfigure.");
-  return true;
+  if (restored) {
+    say("Pi's theme and everything else stay installed. Setup won't offer these VS Code settings again unless you");
+    say("run script/setup --reconfigure.");
+  }
+  return !failed;
 }
 
 // pi-midnight.json is this package's own answers file, so new answers may replace it. When the old file could not
@@ -1242,7 +1256,7 @@ function refreshJobFor(minutes) {
     platform: process.platform,
     home: homedir(),
     uid: process.getuid?.() ?? 0,
-    node: process.execPath,
+    node: lastingNode(process.execPath),
     command: join(registration().root, "bin", "pi-midnight-usage"),
     minutes,
     env: process.env,
@@ -1369,10 +1383,10 @@ async function install() {
         return false;
       }
     }
-    // Answers that leave out a setting setup never asks about keep the value already set.
-    for (const key of UNASKED)
-      if (!(key in settings) && loaded.settings[key] !== undefined)
-        settings = { ...settings, [key]: loaded.settings[key] };
+    // Answers that leave out a setting keep the value already set. The label's text and color are two settings.
+    if (settings.label && loaded.settings.label)
+      settings = { ...settings, label: { ...loaded.settings.label, ...settings.label } };
+    settings = { ...loaded.settings, ...settings };
     // The schema is always this version's, whatever the answers file says.
     const { schema: _schema, ...answered } = settings;
     settings = { schema: SETTINGS_SCHEMA, ...answered };
@@ -1512,7 +1526,7 @@ function uninstall() {
     try {
       const undone = undoVscode(path, target);
       // Removing an emptied color block changes the file even when no setting was put back.
-      if (undone.text === undefined) rmSync(path, { force: true });
+      if (undone.text === undefined) rmSync(linkedPath(path), { force: true });
       else if (undone.text !== undone.current) writeTextAtomic(path, undone.text);
       if (undone.restored.length)
         say(`Put back ${settingsCount(undone.restored.length)} that setup had changed in ${path}.`);

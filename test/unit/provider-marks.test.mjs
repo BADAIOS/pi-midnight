@@ -285,3 +285,15 @@ test("companyName and markIdFor always name the same company", async () => {
   }
   assert.deepEqual([...seen].sort(), [...MARK_IDS].sort(), "the cases cover every company");
 });
+
+test("a program that runs any company's models does not make them Meta's", () => {
+  for (const runner of ["ollama", "llama.cpp", "llama-cpp", "llama-server", "llama-swap", "llamafile"]) {
+    assert.equal(markIdFor(runner, "phi-4"), undefined, `${runner} alone names no company`);
+    assert.equal(markIdFor("openrouter", `${runner}/phi-4`), undefined, `${runner} inside a model name`);
+    assert.equal(markIdFor(runner, "qwen3:32b"), "qwen");
+    assert.equal(markIdFor(runner, "llama3.3:70b"), "meta", "a Llama model is Meta's wherever it runs");
+  }
+  for (const name of ["codellama:7b", "tinyllama", "meta-llama/llama-4-scout"])
+    assert.equal(markIdFor("ollama", name), "meta");
+  assert.equal(markIdFor("llama-api", "unnamed"), "meta");
+});

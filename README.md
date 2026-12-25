@@ -9,7 +9,7 @@ pi-midnight replaces [Pi](https://pi.dev)'s standard footer with a model line an
 - macOS or Linux.
 - [Pi](https://pi.dev) 1.5.0 or later.
 - Node 22.19 or later, which Pi needs, and npm.
-- Git 2.11 or later to show the branch on the status line. To [choose your own label and color](#choose-your-label-and-color), you also need Git to clone the repository, or [a source archive](#install-without-cloning).
+- Git 2.11 or later to show the branch on the status line, and 2.31 or later for the change marks. To [choose your own label and color](#choose-your-label-and-color), you also need Git to clone the repository, or [a source archive](#install-without-cloning).
 
 ## Install
 

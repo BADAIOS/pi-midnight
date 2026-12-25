@@ -18,12 +18,6 @@ One intentional exception: `extensions/notification-cards.ts` wraps `showWarning
 
 Leave `mcp_servers_change` unhandled. Handling it would make this package responsible for connecting MCP servers, and that is the job of Pi's built-in MCP support.
 
-## Layout
-
-| Entry or check | Reason |
-|---|---|
-| `## Works well with` | No public companion to link yet. When a pairing is available, describe it at the end of the README and remove this exception. |
-
 ## Where to look
 
 | Path | Holds |

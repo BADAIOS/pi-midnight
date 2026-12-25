@@ -378,3 +378,16 @@ test("reload and unnamed sessions never arm input title recovery", async () => {
     await unnamed.done();
   }
 });
+
+test("a session's name reaches the title without a code that the terminal obeys", async () => {
+  const name = "a\x1b]52;c;aGk=\x07b\x9b2J\u202ec";
+  const h = makeHarness({ name });
+  try {
+    await h.fire("session_info_changed", { type: "session_info_changed" });
+    await h.fire("session_info_changed", { type: "session_info_changed", name });
+    await h.fire("session_info_changed", { type: "session_info_changed", name: "Müller 计划 👩‍💻" });
+    assert.deepEqual(h.titles, ["ab2Jc", "ab2Jc", "Müller 计划 👩‍💻"]);
+  } finally {
+    await h.done();
+  }
+});

@@ -511,6 +511,33 @@ test("a link's target survives the card and its wrapping", (t) => {
   assert.equal(getOsc8LinkAtColumn(row, 1), undefined);
 });
 
+test("a link in a notice brings no other terminal code along", (t) => {
+  const h = host();
+  t.after(installNotificationCards(h.prototype, onMidnight));
+  // U+009C ends the link for some terminals, and U+009B then starts a code that clears the screen.
+  h.value.showError("Open \x1b]8;;https://example.invalid/\x9c\x9b2J\x07help page\x1b]8;;\x07 now");
+  const shown = h.value.chatContainer.children.at(-1).render(80).join("");
+  assert.match(stripTerminalSequences(shown), /Open help page now/);
+  assert.doesNotMatch(shown, /[\u0080-\u009f]/);
+});
+
+test("a link that a notice never closes ends with its row, and a long one works on each of its rows", (t) => {
+  const h = host();
+  t.after(installNotificationCards(h.prototype, onMidnight));
+  const link = "https://example.invalid/help";
+  const rows = (/** @type {string} */ message, /** @type {number} */ width) => {
+    h.value.showError(message);
+    return h.value.chatContainer.children.at(-1).render(width);
+  };
+  for (const row of rows(`Open \x1b]8;;${link}\x07help`, 60))
+    assert.equal(getOsc8LinkAtColumn(row, 59), undefined, "the frame is no part of the link");
+  const ends = rows(`Open \x1b]8;;${link}\x07help`, 60).join("");
+  assert.ok(ends.lastIndexOf("\x1b]8;;\x07") > ends.lastIndexOf(link), "nothing below the notice is a link");
+  const long = rows(`\x1b]8;;${link}\x07${"word ".repeat(30)}\x1b]8;;\x07`, 40).filter((row) => row.includes("word"));
+  assert.ok(long.length > 2);
+  for (const row of long) assert.equal(getOsc8LinkAtColumn(row, stripTerminalSequences(row).indexOf("word")), link);
+});
+
 test("methods of an unexpected shape are left as they are", () => {
   const calls = [];
   const prototype = {

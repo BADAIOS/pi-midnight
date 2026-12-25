@@ -33,7 +33,7 @@
     {
       "name": "git",
       "origin": "third-party",
-      "use": "optional: the branch and change markers in the status line (git status --porcelain=2)",
+      "use": "optional: the branch in the status line and, from version 2.31, the change marks (git status --porcelain=2)",
       "min": "2.11"
     },
     {

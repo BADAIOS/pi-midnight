@@ -1,11 +1,22 @@
 // The scheduled refresh of the ChatGPT usage file: the job files setup writes, and how it starts, checks, and removes
 // the job. No real launchd or systemd: a stand-in scheduler answers each command the way launchctl or systemctl does.
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import {
   installUsageRefreshJob,
+  lastingNode,
   removeUsageRefreshJob,
   USAGE_REFRESH_LABEL,
   usageRefreshJob,
@@ -229,9 +240,14 @@ test("installing records the job before writing it, and confirms the interval on
     assert.deepEqual(installUsageRefreshJob(record, job, { save, run }), { ok: true }, platform);
     assert.deepEqual(JSON.parse(saved[0]).usageRefreshJob, {
       files: job.files.map((f) => f.path),
+      programs: job.programs,
       pendingMinutes: 15,
     });
-    assert.deepEqual(record.usageRefreshJob, { files: job.files.map((f) => f.path), minutes: 15 });
+    assert.deepEqual(record.usageRefreshJob, {
+      files: job.files.map((f) => f.path),
+      programs: job.programs,
+      minutes: 15,
+    });
     assert.equal(JSON.parse(saved.at(-1) ?? "{}").usageRefreshJob.minutes, 15, "the confirmed interval is saved");
     for (const file of job.files) {
       assert.equal(statSync(file.path).mode & 0o777, 0o644);
@@ -266,6 +282,7 @@ test("an interval stays pending until the job is confirmed running with it", () 
     minutes: 15,
     pendingMinutes: 30,
     missing: [],
+    gone: job30.programs,
     unreadable: [],
     state: "running",
   });
@@ -282,6 +299,46 @@ test("an interval stays pending until the job is confirmed running with it", () 
   assert.equal(record.usageRefreshJob.minutes, 15);
   assert.equal(record.usageRefreshJob.pendingMinutes, 30);
   assert.equal(usageRefreshJobState({}, job30, { run: () => ({ status: 0 }) }), undefined, "no job recorded");
+});
+
+test("Homebrew's Node is scheduled by the path that outlasts an upgrade", () => {
+  const prefix = realpathSync(tempDir("homebrew-"));
+  const install = (/** @type {string} */ formula, /** @type {string} */ version) => {
+    const bin = join(prefix, "Cellar", formula, version, "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "node"), version);
+    mkdirSync(join(prefix, "opt"), { recursive: true });
+    rmSync(join(prefix, "opt", formula), { force: true });
+    symlinkSync(join("..", "Cellar", formula, version), join(prefix, "opt", formula));
+    return join(bin, "node");
+  };
+  const node = install("node", "26.1.0");
+  assert.equal(lastingNode(node), join(prefix, "opt/node/bin/node"), "not linked into bin");
+  mkdirSync(join(prefix, "bin"));
+  symlinkSync("../Cellar/node/26.1.0/bin/node", join(prefix, "bin/node"));
+  assert.equal(lastingNode(node), join(prefix, "bin/node"));
+  const older = install("node@24", "24.9.0");
+  assert.equal(lastingNode(older), join(prefix, "opt/node@24/bin/node"), "bin leads to another Node");
+  install("node", "26.2.0");
+  assert.equal(lastingNode(join(prefix, "Cellar/node/26.0.0/bin/node")), join(prefix, "Cellar/node/26.0.0/bin/node"));
+  for (const other of ["/usr/local/bin/node", "/opt/nvm/versions/node/v24.9.0/bin/node"])
+    assert.equal(lastingNode(other), other, "a Node from elsewhere stays as it is");
+});
+
+test("the check names a scheduled program that is gone", () => {
+  const home = tempDir("usage-job-");
+  const node = join(home, "node");
+  const command = join(home, "pi-midnight-usage");
+  for (const path of [node, command]) writeFileSync(path, "");
+  const job = usageRefreshJob({ ...base(home), node, command });
+  const record = {};
+  const { run } = scheduler("darwin");
+  installUsageRefreshJob(record, job, { save: () => {}, run });
+  assert.deepEqual(usageRefreshJobState(record, job, { run })?.gone, []);
+  rmSync(node);
+  assert.deepEqual(usageRefreshJobState(record, job, { run })?.gone, [node]);
+  delete record.usageRefreshJob.programs;
+  assert.deepEqual(usageRefreshJobState(record, job, { run })?.gone, [], "a record from an earlier version names none");
 });
 
 test("removal and the check run only the platform's own commands, never commands named in the record", () => {
@@ -416,6 +473,7 @@ test("the recorded job's state lists missing files", () => {
     minutes: 20,
     pendingMinutes: null,
     missing: [],
+    gone: job.programs,
     unreadable: [],
     state: "running",
   });

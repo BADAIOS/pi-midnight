@@ -259,6 +259,14 @@ test("the session id shows on the model line whenever it fits", () => {
   assert.ok(!plain(modelLine({ ...data, thinking: "off" }, 80)).includes("off"));
 });
 
+test("a branch whose changes were not read says so, and does not look unchanged", () => {
+  const data = { label: { text: "WORK", rgb: [255, 0, 51] }, folder: "app", statuses: new Map(), totals, theme };
+  const branch = parsePorcelain("# branch.head main\n");
+  assert.ok(plain(footerLines({ ...data, git: branch }, 160)[0]).startsWith(" WORK  app on * main  "));
+  const unread = plain(footerLines({ ...data, git: { ...branch, unread: true } }, 160)[0]);
+  assert.ok(unread.startsWith(" WORK  app on * main [no marks]  "), unread);
+});
+
 test("the status line is one line when it fits and two lines otherwise", () => {
   const statuses = new Map([
     ["mcp", "\x1b[38;2;1;2;3mMCP: 6 servers enabled\x1b[39m"],
@@ -397,10 +405,10 @@ test("a branch change while a git read is running is read again afterward, not l
   const work = join(dir, "work");
   mkdirSync(bin);
   mkdirSync(work);
-  // A stand-in git. It reads the branch name, marks that it read it, and answers only once released.
+  // A stand-in git. It answers for its version and its settings at once. For the status it reads the branch name, marks that it read it, and answers only once released.
   writeFileSync(
     join(bin, "git"),
-    `#!/bin/sh\ncase "$1" in\n  status)\n    branch=$(cat "${dir}/branch")\n    touch "${dir}/read-$branch"\n    while [ ! -f "${dir}/release" ]; do sleep 0.02; done\n    printf '# branch.head %s\\n' "$branch" ;;\nesac\nexit 0\n`,
+    `#!/bin/sh\n[ "$1" = -C ] && shift 2\ncase "$1" in\n  --version) echo 'git version 2.54.0' ;;\n  config) ;;\n  status)\n    branch=$(cat "${dir}/branch")\n    touch "${dir}/read-$branch"\n    while [ ! -f "${dir}/release" ]; do sleep 0.02; done\n    printf '# branch.head %s\\n' "$branch" ;;\nesac\nexit 0\n`,
     { mode: 0o755 },
   );
   writeFileSync(join(dir, "branch"), "main");
