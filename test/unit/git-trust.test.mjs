@@ -11,6 +11,10 @@ import { tempDir } from "../helpers/temp-dir.mjs";
 const { ProjectTrustStore } = await import("@earendil-works/pi-coding-agent");
 const { default: look } = await import("../../extensions/theme.ts");
 const { readGitStatus } = await import("../../lib/git.mjs");
+// A home of its own, so that no test reads the settings of the person who runs it.
+process.env.HOME = tempDir("git-trust-home-");
+delete process.env.XDG_CONFIG_HOME;
+process.env.GIT_CONFIG_NOSYSTEM = "1";
 const theme = { fg: (_t, text) => text, bold: (text) => text, style: (text) => text, getFgAnsi: () => "" };
 
 test("exact marks show only while a saved /trust decision covers the folder", async () => {
@@ -147,3 +151,29 @@ for (const [what, disk, typed] of [
     git("status");
     assert.ok(existsSync(ran), "plain Git starts it, so this case tests something");
   });
+
+test('"Do not trust" for the folder\'s name on disk holds under another spelling, also when its .git file leads elsewhere', async (t) => {
+  const root = tempDir("git-spelling-");
+  const [parent, agent, ran, program] = ["parent", "agent", "ran", "program"].map((name) => join(root, name));
+  const [whole, onDisk, opened] = ["Whole", "Denied", "denied"].map((name) => join(parent, name));
+  for (const folder of [agent, whole, onDisk]) mkdirSync(folder, { recursive: true });
+  if (!existsSync(opened)) return t.skip("this volume tells the two spellings apart");
+  writeFileSync(program, `#!/bin/sh\necho ran >> '${ran}'\nexit 1\n`);
+  chmodSync(program, 0o755);
+  const git = (/** @type {string[]} */ ...args) => execFileSync("git", args, { cwd: whole, stdio: "ignore" });
+  // The Git folder says where its files are, as that of a submodule does. So both lie in the trusted repository.
+  git("init", "-q", "-b", "main", "--separate-git-dir", join(whole, "git"));
+  git("config", "core.worktree", whole);
+  git("config", "core.fsmonitor", program);
+  writeFileSync(join(onDisk, ".git"), `gitdir: ${join(whole, "git")}\n`);
+  const store = new ProjectTrustStore(agent);
+  store.set(parent, true);
+  store.set(onDisk, false);
+  const saved = (/** @type {string} */ folder) => store.get(folder) === true;
+
+  assert.equal((await readGitStatus(opened, saved))?.unread, false);
+  assert.ok(!existsSync(ran), "a program of the trusted repository ran");
+  store.set(onDisk, true);
+  await readGitStatus(onDisk, saved);
+  assert.ok(existsSync(ran), "with trust under both names, plain Git reads it");
+});
