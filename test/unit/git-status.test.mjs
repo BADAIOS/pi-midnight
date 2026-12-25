@@ -667,6 +667,55 @@ test("a partial clone leaves the marks out before Git 2.45, which can still star
   }
 });
 
+test("a partial clone in the person's own config starts no program of the folder before Git 2.45", async () => {
+  // A Git before 2.45 does not know GIT_NO_LAZY_FETCH, and fetches an object that is missing. An alias of the folder can
+  // stand in for the program of a protocol, so the folder must not know the name of the one that is allowed.
+  const bin = join(root, "git-lazy");
+  mkdirSync(bin);
+  const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/sh\n[ "$1" = --version ] && { echo "git version 2.44.0"; exit 0; }\nunset GIT_NO_LAZY_FETCH\nexec "${real}" "$@"\n`,
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  // It ends at once, because Git waits for the answer of a protocol's program.
+  const helper = join(bin, "helper");
+  writeFileSync(helper, `#!/bin/sh\necho x >> "${ran}"\nexit 1\n`);
+  chmodSync(helper, 0o755);
+  // A new folder each time, because this fetch writes a partial-clone setting into the folder's own config.
+  const lacking = () => {
+    const dir = repository();
+    const tree = git(dir, "rev-parse", "HEAD^{tree}");
+    rmSync(join(dir, ".git/objects", tree.slice(0, 2), tree.slice(2)), { force: true });
+    git(dir, "config", "remote.o.url", "none::x");
+    git(dir, "config", "alias.remote-none", `!${helper}`);
+    return dir;
+  };
+  const path = process.env.PATH;
+  const person = readFileSync(globalConfig, "utf8");
+  try {
+    for (const [name, value] of [
+      ["promisor", "true"],
+      ["partialclonefilter", "blob:none"],
+    ]) {
+      writeFileSync(globalConfig, `${person}[remote "o"]\n\t${name} = ${value}\n`);
+      const [plain, read] = [lacking(), lacking()];
+      process.env.PATH = `${bin}:${path}`;
+      rmSync(ran, { force: true });
+      spawnSync("git", ["status"], { cwd: plain, env: { ...process.env, GIT_ALLOW_PROTOCOL: "none" } });
+      assert.equal(existsSync(ran), true, `plain Git starts the program with ${name}`);
+      rmSync(ran, { force: true });
+      assert.equal((await readGitStatus(read))?.unread, true, name);
+      assert.equal(existsSync(ran), false, `the folder's program ran with ${name}`);
+      process.env.PATH = path;
+    }
+  } finally {
+    process.env.PATH = path;
+    writeFileSync(globalConfig, person);
+    rmSync(ran, { force: true });
+  }
+});
+
 test("a clone that lacks an object shows its branch, and says that the changes were not read", async () => {
   assert.deepEqual(await readGitStatus(NAMED["core.sshCommand for a missing object"]()), {
     ...parsePorcelain("# branch.head main\n"),
