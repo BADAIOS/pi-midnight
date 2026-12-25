@@ -2,7 +2,7 @@
 // messages. Uses only Pi's supported extension interfaces, which AGENTS.md lists.
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { CustomEditor, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
+import { CustomEditor, getMarkdownTheme, ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { legibleAnsi, messageSurfaceFor, surfaceFor } from "../lib/colors.mjs";
 import {
@@ -27,7 +27,7 @@ import { isLocalModel, resolveLocalHost, syncLocalHost } from "../lib/local.mjs"
 import { MCP_STATUS_KEY, mcpCounts, mcpStatusText } from "../lib/mcp.mjs";
 import { markIdFor, workingIndicatorFor } from "../lib/provider-marks.mjs";
 import { acceptSnapshot, quotaForModel, resolveBilling, USAGE_EVENT, USAGE_REQUEST_EVENT } from "../lib/quota.mjs";
-import { folderName, loadSettings, resolveLabel } from "../lib/settings.mjs";
+import { agentDir, folderName, loadSettings, resolveLabel } from "../lib/settings.mjs";
 import { findCodexProgram } from "../lib/subscription-usage-reader.mjs";
 import { usageTotals } from "../lib/usage.mjs";
 import { PI_SIGN_IN_SOURCE, readerFor } from "../lib/usage-readers.mjs";
@@ -95,6 +95,18 @@ function folderOf(state: State, cwd: string): string {
   return state.folderFor.name;
 }
 
+/**
+ * Whether you saved trust in this folder, or in one around it, with /trust. Pi's own answer for the session is not
+ * enough: it also says yes for a folder that it never asked you about. It can only take trust away here.
+ */
+function savedTrust(ctx: ExtensionContext, folder: string): boolean {
+  try {
+    return ctx.isProjectTrusted() && new ProjectTrustStore(agentDir()).get(folder) === true;
+  } catch {
+    return false;
+  }
+}
+
 async function refreshGit(state: State) {
   const ctx = state.ctx;
   if (!ctx) return;
@@ -106,7 +118,7 @@ async function refreshGit(state: State) {
   state.gitBusy = true;
   try {
     const cwd = cwdOf(ctx);
-    const status = await readGitStatus(cwd);
+    const status = await readGitStatus(cwd, (folder) => savedTrust(ctx, folder));
     state.git = { cwd, status };
     state.requestRender();
   } finally {

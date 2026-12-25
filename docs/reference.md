@@ -17,7 +17,7 @@ See [Settings](settings.md) to change your setup. [For package authors](for-pack
 
 When the line is too narrow for both halves, the right half moves to a second row.
 
-pi-midnight reads git in the background, never while drawing. It runs `git --version`, `git config --list`, `git status` and `git rev-list`, and `git symbolic-ref` when it reads only the branch. Without git, the status line leaves the branch out.
+pi-midnight reads git in the background, never while drawing. It runs `git --version`, `git rev-parse`, `git symbolic-ref`, `git config` for single settings, and `git status`. Without git, the status line leaves the branch out.
 
 If another package draws its own context meter and says so, pi-midnight draws none while that meter is on the status line, and that meter keeps its own colors. [Context meter](for-package-authors.md#context-meter) has the event.
 
@@ -40,23 +40,46 @@ In `WORK  my-project | fix-login on * main [!?^]`, the branch is `main`. The mar
 | `^` | Commits ahead of the upstream branch |
 | `v` | Commits behind the upstream branch |
 
-A folder's own Git config can name programs that `git status` starts, and Pi reads the status as soon as it opens a folder. pi-midnight therefore reads the changes only when it knows every setting that the folder's config gives. For these reads it turns off every filter, the file-system monitor (`core.fsmonitor`), hooks, and fetching of missing objects. It checks no signatures. The filters in your own Git config, such as Git LFS, are off too, because the folder decides which files they read and what they start.
+A folder's own Git config can name programs that `git status` starts, and Pi reads the status as soon as it opens a folder. pi-midnight therefore does not run `git status` in the folder's own repository. It makes an empty repository in your temporary folder for each reading, compares the folder's files there, and then deletes that repository.
 
-So the marks can differ in two ways from what `git status` shows in a terminal:
+When Pi exits during a reading, pi-midnight ends the Git processes it started and deletes the repository. If Pi is killed with `SIGKILL` or crashes, a folder named `pi-midnight-git-` and six characters can stay in your temporary folder. You can delete it.
+
+That repository knows none of the folder's filters, hooks or other programs, also not one that is added during the reading. It fetches nothing and checks no signatures. The filters in your own Git config, such as Git LFS, are off too, because the folder decides which files they read and what they start.
+
+So the marks can differ from what `git status` shows in a terminal:
 
 - Uncommitted changes inside a submodule do not set `!`. A submodule at another commit does.
 - In a repository that uses Git LFS, `!` shows right after you clone it, although nothing changed, until you or a tool runs `git status` there. It also shows after a file is saved without changes. The same can happen with any other filter, such as git-crypt.
+- After `git replace` on the checked-out commit, the marks compare with the original commit.
 
-The branch appears with `[no marks]` in place of the marks when pi-midnight cannot read the changes safely:
+When a folder's `.git` file leads to another repository, the status line shows the branch and marks of that repository, as Git does. Linked worktrees and submodules work this way.
 
-- The folder's config gives a setting that pi-midnight does not know.
-- The folder's config or your own defines a filter whose name is empty or holds a space, an equals sign, a control character, or a character outside ASCII.
-- The folder's config is too large to read whole, or to turn off.
+#### Exact marks in a folder you trust
+
+Run `/trust` in Pi and choose to trust the folder. From the next reading on, the marks are what `git status` reports there, with its filters and submodules. Git then also starts the programs that the folder names, so trust only a folder that nobody else can change without your knowledge.
+
+- Your decision has to cover the folder you open, under the name you open it with, and the top folder of the repository. Trust in a folder inside the repository is not enough, because Git obeys the settings of the whole repository.
+- When the repository's Git folder lies elsewhere, as in a linked worktree, your decision has to cover that place too.
+- Trust covers every folder inside the one you trust. When you trust the folder that holds all your projects, that includes an archive you unpack there.
+- Trust in a repository covers its submodules, also one you marked "Do not trust". Git reads them for the marks and starts the programs that they name.
+- When you take your trust back with `/trust`, or start Pi with `--no-approve`, the next reading is the safe one again.
+- Pi asks about few folders by itself, and treats the others as trusted. pi-midnight does not count that. Only a decision you saved gives exact marks.
+
+Git still fetches nothing in a trusted folder. If it cannot give the marks there within 3 seconds, pi-midnight reads them the safe way.
+
+#### When the marks are missing
+
+The branch appears with `[no marks]` in place of the marks in these cases:
+
 - Git is older than 2.31.
-- Git is older than 2.45, and the folder's config or your own sets up a partial clone.
-- Git cannot read the changes this way, or takes longer than 3 seconds.
+- The repository is bare, or its path holds a line end.
+- A partial clone lacks an object that the comparison needs.
+- pi-midnight cannot make its repository in the temporary folder.
+- Git cannot read the changes for another reason, or takes longer than 3 seconds.
 
-`git config --list --show-scope --includes` lists every setting. Those marked `system`, `global` or `command` are yours. Of these, only the names of your filters and a partial clone can leave the marks out. On macOS, `unknown` marks the settings that come with Apple's Git. All others are the folder's.
+pi-midnight does not run `git status` in the folder itself instead.
+
+#### What Git gets from your environment
 
 pi-midnight looks for Git only in the absolute entries of `PATH`, and hands only those on to Git. A relative or an empty entry names the folder you open, which must not choose the program. When no absolute entry holds Git, the status line leaves the branch out.
 
@@ -67,13 +90,11 @@ Git starts in `/` and goes to the folder from there. Of your environment it gets
 - `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CEILING_DIRECTORIES`, `GIT_DISCOVERY_ACROSS_FILESYSTEM` and `SUDO_UID`.
 - `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_COUNT`, and the numbered `GIT_CONFIG_KEY_` and `GIT_CONFIG_VALUE_` variables.
 
-In the first two groups, a relative path would lead into the folder you open. The marks ignore every other variable, such as `GIT_INDEX_FILE`, and the settings you give with `git -c` when you start Pi through Git. If your Git needs another variable to run, the status line leaves the branch out.
+In the first two groups, a relative path would lead into the folder you open. The marks ignore every other variable, such as `GIT_INDEX_FILE`, and the settings you give with `git -c` when you start Pi through Git. For the comparison in pi-midnight's temporary repository, Git gets only the first group and `DEVELOPER_DIR` from you. If your Git needs another variable to run, the status line leaves the branch out.
 
 pi-midnight cannot protect Pi itself. On Linux, a relative or an empty entry in `LD_LIBRARY_PATH` lets Node load a library from the folder you start Pi in, before any package loads. A line such as `export LD_LIBRARY_PATH=/x:$LD_LIBRARY_PATH` leaves an empty entry when the variable was not set before.
 
-All of this is a fixed promise of pi-midnight, so no setting turns it off. `test/unit/git-status.test.mjs` proves it.
-
-One known limit. pi-midnight reads the folder's config once, then runs `git status`. A folder that does not change between the two is safe. But someone who can write to the folder's Git config while pi-midnight reads it, for example on a shared or synced folder that another computer or a sync client writes, can add a filter in that moment that `git status` then runs. A later version closes this. Until then, treat a folder another party can write while you use it as one you do not trust.
+No setting turns this protection off for every folder. Only your trust in a folder does, for that folder. `test/unit/git-status.test.mjs` and `test/unit/git-trust.test.mjs` prove it.
 
 ### Terminal title
 

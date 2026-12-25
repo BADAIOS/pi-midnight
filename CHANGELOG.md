@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+- **Security:** someone who could write to the opened folder while pi-midnight read it, for example on a shared or synced folder, could still start a program there. pi-midnight now compares the files in an empty repository of its own, which never knows a program that the folder names. Versions 1.0.0 to 1.1.2 are affected.
+- In a folder you trust with Pi's `/trust`, the change marks are now exactly what `git status` reports, also with Git LFS and for changes inside a submodule. The [reference](docs/reference.md#exact-marks-in-a-folder-you-trust) says what your decision has to cover.
+- `[no marks]` is now rare. A Git setting that pi-midnight does not know, an unusual filter name, a very large Git config, and a partial clone with a Git older than 2.45 no longer take the marks away.
+- When Pi exits while the marks are read, the Git processes that pi-midnight started end too. A Git that waited for a file could stay before.
+
 ## [1.1.2] - 2026-12-24
 
 - **Security:** opening a folder in Pi could start a program from that folder. The status line runs `git status` there, and the folder's own Git config could name a program. pi-midnight now turns those off for its own Git calls. A plain `git clone` does not copy such a config, but an archive or a shared folder can hold one. Versions 1.0.0 to 1.1.1 are affected.
