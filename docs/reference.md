@@ -73,6 +73,8 @@ pi-midnight cannot protect Pi itself. On Linux, a relative or an empty entry in 
 
 All of this is a fixed promise of pi-midnight, so no setting turns it off. `test/unit/git-status.test.mjs` proves it.
 
+One known limit. pi-midnight reads the folder's config once, then runs `git status`. A folder that does not change between the two is safe. But someone who can write to the folder's Git config while pi-midnight reads it, for example on a shared or synced folder that another computer or a sync client writes, can add a filter in that moment that `git status` then runs. A later version closes this. Until then, treat a folder another party can write while you use it as one you do not trust.
+
 ### Terminal title
 
 Use `/name` to show the session name in your terminal title. Unnamed sessions keep Pi's title. If another extension delays startup, Pi's title may stay until your first prompt.
