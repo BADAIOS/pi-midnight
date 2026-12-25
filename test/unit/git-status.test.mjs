@@ -10,12 +10,14 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { after, before, test } from "node:test";
 import { parsePorcelain, readGitStatus } from "../../lib/git.mjs";
 import { processTempDir } from "../helpers/temp-dir.mjs";
@@ -40,6 +42,8 @@ before(() => {
     globalConfig,
     '[user]\n\tname = A\n\temail = a@example.com\n[init]\n\tdefaultBranch = main\n[protocol "file"]\n\tallow = always\n',
   );
+  mkdirSync(join(root, ".config/git"), { recursive: true });
+  writeFileSync(join(root, ".config/git/ignore"), "*.mine\n");
   for (const name of Object.keys(process.env)) if (name.startsWith("GIT_")) delete process.env[name];
   // The person's own config is found through HOME, which every Git version reads.
   process.env.HOME = root;
@@ -65,6 +69,55 @@ function repository() {
   writeFileSync(join(dir, "f"), "x\n");
   git(dir, "add", "f");
   git(dir, "commit", "-qm", "a");
+  return dir;
+}
+/** One changed, one new and one unchanged file. @param {string[]} [setting] @param {string[]} init */
+function changed(setting = [], ...init) {
+  const dir = join(root, `r${++made}`);
+  mkdirSync(dir);
+  git(dir, "init", "-q", ...init);
+  for (const name of ["f", "same"]) writeFileSync(join(dir, name), `${name[0]}\n`);
+  git(dir, "add", ".");
+  git(dir, "commit", "-qm", "a");
+  if (setting.length) git(dir, "config", ...setting);
+  writeFileSync(join(dir, "f"), "changed\n");
+  writeFileSync(join(dir, "new"), "n\n");
+  return dir;
+}
+/** Two renamed files, each with a small change, so that Git has to compare them. @param {string} key @param {string} value */
+function renamed(key, value) {
+  const dir = repository();
+  const text = (/** @type {string} */ name) => Array.from({ length: 40 }, (_, i) => `${name} ${i}\n`).join("");
+  for (const name of ["one", "two"]) writeFileSync(join(dir, name), text(name));
+  git(dir, "add", ".");
+  git(dir, "commit", "-qm", "b");
+  for (const name of ["one", "two"]) {
+    git(dir, "mv", name, `${name} moved`);
+    appendFileSync(join(dir, `${name} moved`), "more\n");
+  }
+  git(dir, "add", ".");
+  const count = () => git(dir, "status", "--porcelain").match(/^R/gm)?.length ?? 0;
+  assert.equal(count(), 2, "without the setting, plain Git finds both");
+  git(dir, "config", key, value);
+  assert.equal(count(), 0, "with it, none");
+  return dir;
+}
+/**
+ * A file that Git changes on its way into the index, committed and then saved again. Only Git with the same settings sees
+ * that nothing changed.
+ * @param {(dir: string) => void} prepare @param {string} [text]
+ */
+function savedAgain(prepare, text = "s\r\n") {
+  const dir = join(root, `r${++made}`);
+  mkdirSync(dir);
+  git(dir, "init", "-q");
+  prepare(dir);
+  writeFileSync(join(dir, "same"), text);
+  git(dir, "add", "same");
+  git(dir, "commit", "-qm", "a");
+  touched(join(dir, "same"));
+  // Without the lock, this leaves the index alone, so Git reads the file again next time.
+  assert.equal(git(dir, "--no-optional-locks", "status", "--porcelain", "-uno"), "", "plain Git sees no change");
   return dir;
 }
 /** Gives a file another time than the index holds, so Git reads the file again. @param {string} path */
@@ -233,6 +286,33 @@ for (const [name, make] of Object.entries(NAMED))
     assert.ok(!existsSync(ran), "the status line does not");
   });
 
+test("a filter added in the moment before Git compares the files does not run", async () => {
+  // A folder that another computer or a sync client writes can change between any two Git calls. This stand-in for Git
+  // makes the change at the last possible moment: when `git status` is called, before the real one starts.
+  const bin = join(root, "changing-git");
+  mkdirSync(bin);
+  const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const dir = repository();
+  // As long as the committed text, so that Git has to read the file, through the filter, to see the change.
+  writeFileSync(join(dir, "f"), "y\n");
+  attributes(dir, "late");
+  const added = join(bin, "added");
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/sh\nfor word; do\n  if [ "$word" = status ]; then\n    "${real}" config --file "${dir}/.git/config" filter.late.clean "${program}"\n    echo x >> "${added}"\n    break\n  fi\ndone\nexec "${real}" "$@"\n`,
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  rmSync(ran, { force: true });
+  await withEnv({ PATH: `${bin}:${process.env.PATH}` }, async () => {
+    const shown = await readGitStatus(dir);
+    assert.ok(existsSync(added), "the filter was added during the reading");
+    assert.ok(!existsSync(ran), "the filter of the folder started a program");
+    assert.equal(shown?.modified, 1);
+    execFileSync("git", ["-C", dir, "status"], { stdio: "ignore" });
+    assert.ok(existsSync(ran), "plain Git starts the program");
+  });
+});
+
 test("no program of the folder runs when PATH names the folder itself", async () => {
   // A relative or an empty entry on PATH means the folder that Git runs in.
   const dir = repository();
@@ -382,11 +462,46 @@ test("no filter of the person runs, so a file it changes can show as modified af
   });
 });
 
-test("a filter of the person whose name cannot be given back to Git unchanged leaves the marks out", async () => {
-  for (const name of ["", "two words", "a=b", "d\u00e9but", "a\x01b", "a\x7fb"])
-    await asPerson(`[filter "${name}"]\n\tclean = cat\n`, {}, async () => {
-      assert.equal((await readGitStatus(repository()))?.unread, true, JSON.stringify(name));
+test("a file that only another program touched shows no change where the folder says so", async () => {
+  // Such as a backup. With Git LFS and other filters, a file that Git reads again shows as modified.
+  for (const setting of [
+    ["core.trustctime", "false"],
+    ["core.checkStat", "minimal"],
+  ]) {
+    const dir = repository();
+    writeFileSync(join(dir, ".gitattributes"), "f filter=mine\n");
+    git(dir, "config", "filter.mine.clean", "tr a-z A-Z");
+    git(dir, "add", ".gitattributes");
+    git(dir, "add", "--renormalize", ".");
+    git(dir, "commit", "-qm", "filtered");
+    touched(join(dir, "f"));
+    git(dir, "status");
+    // Times count in whole seconds here.
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    chmodSync(join(dir, "f"), 0o600);
+    assert.equal((await readGitStatus(dir))?.modified, 1, "without the setting, Git reads the file again");
+    git(dir, "config", ...setting);
+    assert.equal((await readGitStatus(dir))?.modified, 0, setting[0]);
+  }
+});
+
+test("an unusual filter name takes no marks away, and its program does not run", async () => {
+  for (const name of ["plain-name", "", "two words", "a=b", "d\u00e9but", "a\x01b", "a\x7fb"]) {
+    const filter = `[filter "${name}"]\n\tclean = ${program}\n`;
+    const withChange = () => {
+      const dir = repository();
+      writeFileSync(join(dir, "f"), "y\n");
+      return dir;
+    };
+    rmSync(ran, { force: true });
+    await asPerson(filter, {}, async () => {
+      assert.equal((await readGitStatus(withChange()))?.modified, 1, `yours: ${JSON.stringify(name)}`);
     });
+    const dir = withChange();
+    appendFileSync(join(dir, ".git/config"), filter);
+    assert.equal((await readGitStatus(dir))?.modified, 1, `the folder's: ${JSON.stringify(name)}`);
+    assert.ok(!existsSync(ran), JSON.stringify(name));
+  }
 });
 
 /** Runs `body` with these variables, and puts back what was there. @param {Record<string, string>} env @param {() => Promise<void>} body */
@@ -460,25 +575,35 @@ test("Git gets only the known variables, and starts outside the opened folder", 
       given[command] = { ...given[command], [name]: value };
     }
     // The version is remembered for each PATH.
-    const calls = ["config", "rev-list", "status"];
+    const calls = ["config", "rev-parse", "status", "symbolic-ref"];
     assert.deepEqual(Object.keys(given).sort(), DEVELOPER_DIR === tools ? ["--version", ...calls] : calls);
-    const own = [
-      "GIT_CONFIG_KEY_1",
-      "GIT_CONFIG_VALUE_1",
-      "GIT_OPTIONAL_LOCKS",
-      "GIT_NO_LAZY_FETCH",
-      "GIT_ALLOW_PROTOCOL",
-    ];
+    const quiet = ["GIT_OPTIONAL_LOCKS", "GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL"];
+    // Only the comparison gets these, with values of pi-midnight's own.
+    const own = {
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_WORK_TREE: realpathSync(dir),
+      GIT_INDEX_FILE: join(dir, ".git/index"),
+      GIT_OBJECT_DIRECTORY: join(dir, ".git/objects"),
+      HOME: "/dev/null",
+    };
     // The shell sets these itself, and macOS the last one.
     const shell = ["_", "OLDPWD", "PWD", "SHLVL", "__CF_USER_TEXT_ENCODING"];
     for (const [command, got] of Object.entries(given)) {
       assert.equal(got.folder, "/", command);
       const names = Object.keys(got).filter((name) => name !== "folder" && !shell.includes(name));
-      const more = ["status", "rev-list"].includes(command) ? own : [];
+      const compares = command === "status";
       // A Mac's own shell drops DYLD_LIBRARY_PATH, so only Linux shows here what became of it.
-      const expected = [...Object.keys(known), "HOME", "PATH", "LD_LIBRARY_PATH", ...more];
+      const expected = ["PATH", "LD_LIBRARY_PATH", ...quiet];
+      expected.push(...(compares ? ["GIT_DIR", ...Object.keys(own)] : ["HOME", ...Object.keys(known)]));
       if (DEVELOPER_DIR === tools) expected.push("DEVELOPER_DIR");
       assert.deepEqual(names.filter((name) => name !== "DYLD_LIBRARY_PATH").sort(), expected.sort(), command);
+      if (compares) {
+        assert.deepEqual(Object.fromEntries(Object.keys(own).map((name) => [name, got[name]])), own);
+        // TMPDIR is relative here, and would lead into the folder where Pi runs.
+        assert.match(got.GIT_DIR, /^\/tmp\/pi-midnight-git-/);
+        assert.ok(!existsSync(got.GIT_DIR), "the repository of our own is gone");
+      }
       assert.equal(got.PATH, `${bin}:${(process.env.PATH ?? "").split(":").filter(isAbsolute).join(":")}`, command);
       assert.equal(got.LD_LIBRARY_PATH, "/no such/a:/no such/b", command);
       assert.equal(got.DYLD_LIBRARY_PATH, process.platform === "darwin" ? undefined : "/no such/c", command);
@@ -641,7 +766,7 @@ const ORDINARY = {
     writeFileSync(join(dir, "f"), "x\n");
     return dir;
   },
-  "two stashes, read from a linked worktree"() {
+  "stashes, read from a linked worktree"() {
     const dir = repository();
     for (const text of ["y\n", "z\n"]) {
       writeFileSync(join(dir, "f"), text);
@@ -734,6 +859,183 @@ const ORDINARY = {
     git(dir, "commit", "-q", "--allow-empty", "-m", "mine");
     return dir;
   },
+  "your default list of ignored files"() {
+    const dir = changed();
+    writeFileSync(join(dir, "x.mine"), "x\n");
+    return dir;
+  },
+  "your own list of ignored files, by ~"() {
+    writeFileSync(join(root, "list"), "new\n");
+    return changed(["core.excludesFile", "~/list"]);
+  },
+  "a list of ignored files by a relative path, read from a folder inside"() {
+    const dir = changed(["core.excludesFile", "list"]);
+    writeFileSync(join(dir, "list"), "new\nlist\n");
+    mkdirSync(join(dir, "inside"));
+    return join(dir, "inside");
+  },
+  "line ends by a list that core.attributesFile names"() {
+    return savedAgain((dir) => {
+      writeFileSync(join(dir, ".git/list"), "* text eol=crlf\n");
+      git(dir, "config", "core.attributesFile", ".git/list");
+    });
+  },
+  "files left out by .git/info/exclude"() {
+    const dir = changed();
+    mkdirSync(join(dir, ".git/info"), { recursive: true });
+    writeFileSync(join(dir, ".git/info/exclude"), "new\n");
+    return dir;
+  },
+  "line ends by .git/info/attributes"() {
+    return savedAgain((dir) => {
+      mkdirSync(join(dir, ".git/info"), { recursive: true });
+      writeFileSync(join(dir, ".git/info/attributes"), "* text eol=crlf\n");
+    });
+  },
+  "line ends by core.autocrlf"() {
+    return savedAgain((dir) => git(dir, "config", "core.autocrlf", "true"));
+  },
+  "line ends by core.eol"() {
+    return savedAgain((dir) => {
+      git(dir, "config", "core.eol", "crlf");
+      writeFileSync(join(dir, ".gitattributes"), "* text\n");
+    });
+  },
+  "a name that changed only from small to capital letters"() {
+    const dir = changed();
+    renameSync(join(dir, "same"), join(dir, "SAME"));
+    return dir;
+  },
+  "a name whose accent is a letter of its own"() {
+    const dir = repository();
+    writeFileSync(join(dir, "de\u0301but"), "x\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-qm", "accent");
+    return dir;
+  },
+  "renames not wanted by diff.renames"() {
+    return renamed("diff.renames", "false");
+  },
+  "too many renames for diff.renameLimit"() {
+    return renamed("diff.renameLimit", "1");
+  },
+  "too many renames for status.renameLimit"() {
+    return renamed("status.renameLimit", "1");
+  },
+  "a file that came back outside a sparse checkout"() {
+    const dir = repository();
+    for (const name of ["in", "out"]) {
+      mkdirSync(join(dir, name));
+      writeFileSync(join(dir, name, "g"), "g\n");
+    }
+    git(dir, "add", ".");
+    git(dir, "commit", "-qm", "b");
+    git(dir, "sparse-checkout", "set", "in");
+    mkdirSync(join(dir, "out"), { recursive: true });
+    writeFileSync(join(dir, "out/g"), "changed\n");
+    return dir;
+  },
+  "a link that this folder keeps as a plain file"() {
+    const dir = repository();
+    symlinkSync("f", join(dir, "link"));
+    git(dir, "add", "link");
+    git(dir, "commit", "-qm", "link");
+    git(dir, "config", "core.symlinks", "false");
+    rmSync(join(dir, "link"));
+    writeFileSync(join(dir, "link"), "f");
+    return dir;
+  },
+  "untracked files not wanted"() {
+    return changed(["status.showUntrackedFiles", "no"]);
+  },
+  "renames not wanted"() {
+    const dir = changed(["status.renames", "false"]);
+    git(dir, "mv", "same", "moved");
+    return dir;
+  },
+  "a file made executable, which does not count"() {
+    const dir = changed(["core.fileMode", "false"]);
+    chmodSync(join(dir, "same"), 0o755);
+    return dir;
+  },
+  "a file made executable, which counts"() {
+    const dir = changed();
+    chmodSync(join(dir, "same"), 0o755);
+    return dir;
+  },
+  "SHA-256 object names"() {
+    return changed([], "--object-format=sha256");
+  },
+  "refs in a table, since Git 2.45"() {
+    return version < 2045 ? undefined : changed([], "--ref-format=reftable");
+  },
+  "a split index"() {
+    const dir = changed();
+    git(dir, "update-index", "--split-index");
+    return dir;
+  },
+  "a sparse index, since Git 2.32"() {
+    if (version < 2032) return undefined;
+    const dir = changed();
+    for (const name of ["in", "out"]) {
+      mkdirSync(join(dir, name));
+      writeFileSync(join(dir, name, "g"), "g\n");
+    }
+    git(dir, "add", "in", "out");
+    git(dir, "commit", "-qm", "b");
+    git(dir, "sparse-checkout", "set", "--cone", "--sparse-index", "in");
+    return dir;
+  },
+  "a conflict"() {
+    const dir = repository();
+    git(dir, "checkout", "-q", "-b", "side");
+    writeFileSync(join(dir, "f"), "side\n");
+    git(dir, "commit", "-qam", "side");
+    git(dir, "checkout", "-q", "main");
+    writeFileSync(join(dir, "f"), "main\n");
+    git(dir, "commit", "-qam", "main");
+    spawnSync("git", ["merge", "side"], { cwd: dir, stdio: "ignore" });
+    return dir;
+  },
+  "a shallow clone with a commit of its own"() {
+    const source = repository();
+    for (const name of ["b", "c"]) git(source, "commit", "-q", "--allow-empty", "-m", name);
+    const dir = join(root, `r${++made}`);
+    git(root, "clone", "-q", "--depth", "1", `file://${source}`, dir);
+    git(dir, "commit", "-q", "--allow-empty", "-m", "mine");
+    return dir;
+  },
+  "a branch that follows one that is gone"() {
+    const source = repository();
+    const dir = join(root, `r${++made}`);
+    git(root, "clone", "-q", source, dir);
+    git(dir, "update-ref", "-d", "refs/remotes/origin/main");
+    return dir;
+  },
+  "a branch that follows a local one"() {
+    const dir = repository();
+    git(dir, "branch", "base");
+    git(dir, "commit", "-q", "--allow-empty", "-m", "mine");
+    git(dir, "branch", "-q", "--set-upstream-to=base");
+    return dir;
+  },
+  "a Git folder in another place"() {
+    const dir = join(root, `r${++made}`);
+    mkdirSync(dir);
+    git(dir, "init", "-q", `--separate-git-dir=${join(root, `elsewhere${made}`)}`);
+    writeFileSync(join(dir, "new"), "n\n");
+    return dir;
+  },
+  "a path with a space, a quote, a backslash and an accent"() {
+    const source = repository();
+    const dir = join(root, `r "${++made}" \\ d\u00e9`);
+    git(root, "clone", "-q", source, dir);
+    writeFileSync(join(dir, "f"), "changed\n");
+    writeFileSync(join(dir, "left out"), "x\n");
+    writeFileSync(join(dir, ".git/list"), "left out\n");
+    git(dir, "config", "core.excludesFile", ".git/list");
+    return dir;
+  },
   "a folder inside the repository"() {
     const dir = repository();
     mkdirSync(join(dir, "deep/er"), { recursive: true });
@@ -746,7 +1048,7 @@ for (const [name, make] of Object.entries(ORDINARY))
     const dir = make();
     if (dir === undefined) return t.skip("this Git is too old");
     const shown = await readGitStatus(dir);
-    const stashes = git(dir, "stash", "list").split("\n").filter(Boolean).length;
+    const stashes = git(dir, "stash", "list") ? 1 : 0;
     assert.deepEqual(shown, parsePorcelain(git(dir, "status", "--porcelain=2", "--branch"), stashes));
   });
 
@@ -800,29 +1102,7 @@ test("a Git older than 2.31 says that the changes were not read, and starts noth
   assert.ok(!existsSync(ran));
 });
 
-test("a folder cannot pretend that Git reads settings from the environment", async () => {
-  const bin = join(root, "git-2.26");
-  mkdirSync(bin);
-  const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
-  writeFileSync(
-    join(bin, "git"),
-    `#!/bin/sh\n${GO}unset GIT_CONFIG_COUNT\n[ "$1" = --version ] && { echo "git version 2.26.2"; exit 0; }\nexec "${real}" "$@"\n`,
-  );
-  chmodSync(join(bin, "git"), 0o755);
-  const dir = NAMED["core.fsmonitor"]();
-  git(dir, "config", "pi-midnight.probe", "1");
-  rmSync(ran, { force: true });
-  const path = process.env.PATH;
-  process.env.PATH = `${bin}:${path}`;
-  try {
-    assert.equal((await readGitStatus(dir))?.unread, true);
-  } finally {
-    process.env.PATH = path;
-  }
-  assert.ok(!existsSync(ran));
-});
-
-test("a setting that pi-midnight does not know leaves the marks out, wherever the folder gives it", async () => {
+test("a setting that Git does not know takes no marks away, wherever the folder gives it", async () => {
   for (const [key, value] of [
     ["example.invented", "x"],
     ["constructor.x", "x"], // a name that every JavaScript object has
@@ -836,52 +1116,40 @@ test("a setting that pi-midnight does not know leaves the marks out, wherever th
     writeFileSync(join(dir, "untracked"), "u\n");
     assert.equal((await readGitStatus(dir))?.untracked, 1);
     git(dir, "config", key, value);
-    assert.deepEqual(await readGitStatus(dir), { ...parsePorcelain("# branch.head main\n"), unread: true }, key);
+    assert.equal((await readGitStatus(dir))?.untracked, 1, key);
     git(dir, "config", "--unset", key);
     git(dir, "config", "extensions.worktreeConfig", "true");
     git(dir, "config", "--worktree", key, value);
-    assert.equal((await readGitStatus(dir))?.unread, true, `${key} in one worktree`);
+    assert.equal((await readGitStatus(dir))?.untracked, 1, `${key} in one worktree`);
   }
 });
 
-test("a folder's filter leaves the marks out when its name cannot be given back to Git unchanged", async () => {
-  for (const [name, unread] of /** @type {[string, boolean][]} */ ([
-    ["plain-name", false],
-    ["", true],
-    ["two words", true],
-    ["a=b", true],
-    ["d\u00e9but", true],
-  ])) {
-    const dir = repository();
-    appendFileSync(join(dir, ".git/config"), `[filter "${name}"]\n\tclean = cat\n`);
-    assert.equal((await readGitStatus(dir))?.unread, unread, JSON.stringify(name));
-  }
-});
-
-test("a folder that names more than a program can be given leaves the marks out", async () => {
+test("a folder whose settings are more than a program can be given shows its marks", async () => {
   const dir = repository();
   const long = Array.from({ length: 40 }, (_, i) => `[filter "${i}${"a".repeat(50_000)}"]\n\tclean = x\n`);
   appendFileSync(join(dir, ".git/config"), long.join(""));
-  assert.deepEqual(await readGitStatus(dir), { ...parsePorcelain("# branch.head main\n"), unread: true });
+  assert.deepEqual(await readGitStatus(dir), parsePorcelain("# branch.head main\n"));
 });
 
-test("a config of several megabytes leaves the marks out", async () => {
+test("a config of several megabytes takes no marks away", async () => {
   const dir = NAMED["a clean filter through .git/info/attributes"]();
   appendFileSync(join(dir, ".git/config"), `[user]\n${`\tname = ${"x".repeat(1000)}\n`.repeat(6000)}`);
   rmSync(ran, { force: true });
-  assert.deepEqual(await readGitStatus(dir), { ...parsePorcelain("# branch.head main\n"), unread: true });
+  assert.deepEqual(await readGitStatus(dir), parsePorcelain("# branch.head main\n"));
   assert.ok(!existsSync(ran));
 });
 
-test("each call that fails leaves the branch, and no Git part when the branch cannot be read either", async () => {
+test("what fails leaves the branch alone, and Git never compares in the folder itself instead", async () => {
   const bin = join(root, "failing-git");
   mkdirSync(bin);
   const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
   const fails = (/** @type {string} */ when) => {
-    writeFileSync(join(bin, "git"), `#!/bin/sh\n${GO}case "$1" in ${when}) exit 1 ;; esac\nexec "${real}" "$@"\n`);
+    writeFileSync(join(bin, "git"), `#!/bin/sh\n${GO}case "$1" in ${when}) exit 128 ;; esac\nexec "${real}" "$@"\n`);
     chmodSync(join(bin, "git"), 0o755);
   };
-  const dir = repository();
+  // This folder names a program, which would start if plain Git took over.
+  const dir = NAMED["core.fsmonitor"]();
+  rmSync(ran, { force: true });
   const alone = { ...parsePorcelain("# branch.head main\n"), unread: true };
   const path = process.env.PATH;
   try {
@@ -890,7 +1158,9 @@ test("each call that fails leaves the branch, and no Git part when the branch ca
       ["--version", alone],
       ["config", alone],
       ["status", alone],
-      ["rev-list", parsePorcelain("# branch.head main\n")],
+      ["rev-parse", alone],
+      // So Git answers for a commit that is checked out without a branch.
+      ["symbolic-ref", parsePorcelain("")],
       ["config|symbolic-ref", undefined],
       ["*", undefined],
     ])) {
@@ -900,30 +1170,11 @@ test("each call that fails leaves the branch, and no Git part when the branch ca
     }
     process.env.PATH = join(root, "no such folder");
     assert.equal(await readGitStatus(dir), undefined, "no git at all");
-  } finally {
     process.env.PATH = path;
-  }
-});
-
-test("a setting whose source Git does not name counts as the folder's, unless Git gives it everywhere", async () => {
-  // Apple's Git lists the settings it ships under the scope "unknown".
-  const bin = join(root, "shipped-git");
-  mkdirSync(bin);
-  const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
-  const dir = repository();
-  const path = process.env.PATH;
-  try {
-    for (const [everywhere, unread] of /** @type {[boolean, boolean][]} */ ([
-      [true, false],
-      [false, true],
-    ])) {
-      const extra = `printf 'unknown\\000example.shipped\\nx\\000'`;
-      const when = everywhere ? extra : `[ "$PWD" = / ] || ${extra}`;
-      writeFileSync(join(bin, "git"), `#!/bin/sh\n${GO}if [ "$1" = config ]; then ${when}; fi\nexec "${real}" "$@"\n`);
-      chmodSync(join(bin, "git"), 0o755);
-      process.env.PATH = `${bin}:${path}:/shipped-${everywhere}`; // The answer is remembered for each PATH.
-      assert.equal((await readGitStatus(dir))?.unread, unread);
-    }
+    await withEnv({ TMPDIR: join(root, "no such folder") }, async () => {
+      assert.deepEqual(await readGitStatus(dir), alone, "no temporary folder can be made");
+    });
+    assert.ok(!existsSync(ran), "a program of the folder started");
   } finally {
     process.env.PATH = path;
   }
@@ -957,7 +1208,7 @@ test("changes inside a submodule set no mark until they are committed there", as
   assert.equal((await readGitStatus(dir))?.modified, 1);
 });
 
-test("a partial clone leaves the marks out before Git 2.45, which can still start a fetch", async () => {
+test("a partial clone shows its marks, also before Git 2.45", async () => {
   const bin = join(root, "git-2.44");
   mkdirSync(bin);
   const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
@@ -973,14 +1224,15 @@ test("a partial clone leaves the marks out before Git 2.45, which can still star
       const dir = repository();
       assert.equal((await readGitStatus(dir))?.unread, false);
       git(dir, "config", key, key.endsWith("promisor") ? "true" : "o");
-      assert.equal((await readGitStatus(dir))?.unread, true, key);
+      writeFileSync(join(dir, "f"), "y\n");
+      assert.equal((await readGitStatus(dir))?.modified, 1, key);
     }
   } finally {
     process.env.PATH = path;
   }
 });
 
-test("a partial clone in the person's own config leaves the marks out before Git 2.45, and starts no fetch", async () => {
+test("an object that is missing is not fetched, also before Git 2.45", async () => {
   // A Git before 2.45 does not know GIT_NO_LAZY_FETCH, and fetches an object that is missing. An alias of the folder can
   // stand in for the program of a protocol, so the folder must not know the name of the one that is allowed.
   const bin = join(root, "git-lazy");
@@ -1022,8 +1274,7 @@ test("a partial clone in the person's own config leaves the marks out before Git
       assert.equal((await readGitStatus(read))?.unread, true, name);
       assert.equal(existsSync(ran), false, `the folder's program ran with ${name}`);
       assert.equal(readFileSync(join(read, ".git/config"), "utf8"), config, `a fetch wrote to it with ${name}`);
-      // Nothing is missing here, so only the setting can leave the marks out.
-      assert.equal((await readGitStatus(repository()))?.unread, true, `${name}, nothing missing`);
+      assert.equal((await readGitStatus(repository()))?.unread, false, `${name}, nothing missing`);
       process.env.PATH = path;
     }
   } finally {
@@ -1036,7 +1287,7 @@ test("a partial clone in the person's own config leaves the marks out before Git
 /** Text and bytes as one, for a name that is not valid UTF-8. @param {(string | Buffer)[]} parts */
 const bytes = (...parts) => Buffer.concat(parts.map((part) => Buffer.from(part)));
 
-test("a hook that the folder's config gives leaves the marks out, whatever its name", async (t) => {
+test("a hook that the folder's config gives does not run, whatever its name", async (t) => {
   if (version < 2054) return t.skip("Git reads hooks from its config since 2.54");
   for (const [name, section] of /** @type {[string, Buffer][]} */ ([
     ["a name", bytes('[hook "x"]')],
@@ -1055,20 +1306,20 @@ test("a hook that the folder's config gives leaves the marks out, whatever its n
     };
     rmSync(ran, { force: true });
     spawnSync("git", ["status"], { cwd: make(), stdio: "ignore" });
-    // Git 2.54 starts all four. Git 2.56 no longer starts one without a name, and the marks stay out all the same.
+    // Git 2.54 starts all four. Git 2.56 no longer starts one without a name.
     if (name === "a name") assert.ok(existsSync(ran), `plain Git starts the hook with ${name}`);
     const dir = make();
     rmSync(ran, { force: true });
-    assert.equal((await readGitStatus(dir))?.unread, true, name);
+    assert.equal((await readGitStatus(dir))?.unread, false, name);
     assert.equal(existsSync(ran), false, `the status line started the hook with ${name}`);
   }
 });
 
-test("a name that is not valid UTF-8 hides no filter and no partial clone", async () => {
+test("a name that is not valid UTF-8 starts nothing and takes no marks away", async () => {
   const name = Buffer.from([0xff]);
   const filter = repository();
   appendFileSync(join(filter, ".git/config"), bytes('[filter "', name, '"]\n\tclean = cat\n'));
-  assert.equal((await readGitStatus(filter))?.unread, true, "filter");
+  assert.equal((await readGitStatus(filter))?.unread, false, "filter");
   const bin = join(root, "git-lazy-bytes");
   mkdirSync(bin);
   const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
@@ -1104,10 +1355,9 @@ test("a name that is not valid UTF-8 hides no filter and no partial clone", asyn
       }
       assert.equal((await readGitStatus(dir))?.unread, true, "remote");
       assert.equal(existsSync(ran), false, "the status line starts nothing");
-      // Nothing is missing here, so only the setting can leave the marks out.
       const whole = repository();
       appendFileSync(join(whole, ".git/config"), bytes('[remote "', name, '"]\n\tpromisor = true\n'));
-      assert.equal((await readGitStatus(whole))?.unread, PATH !== path || version < 2045, "nothing missing");
+      assert.equal((await readGitStatus(whole))?.unread, false, "nothing missing");
     }
   } finally {
     process.env.PATH = path;
@@ -1119,6 +1369,178 @@ test("a clone that lacks an object shows its branch, and says that the changes w
     ...parsePorcelain("# branch.head main\n"),
     unread: true,
   });
+});
+
+// Trust as Pi saves it: for the folder's real path at that time, and for everything inside it.
+/** @param {string[]} folders @returns {(folder: string) => boolean} */
+function trusting(...folders) {
+  const saved = folders.map((folder) => realpathSync(folder));
+  return (folder) => saved.some((one) => folder === one || folder.startsWith(`${one}/`));
+}
+/** Shows a change that only Git with the folder's own filter and submodules reads right, and names a program. */
+function needsTrust() {
+  const dir = withSubmodule();
+  writeFileSync(join(dir, "sub/f"), "changed\n");
+  git(dir, "config", "core.fsmonitor", program);
+  return dir;
+}
+const exact = (/** @type {string} */ dir) => parsePorcelain(git(dir, "status", "--porcelain=2", "--branch"));
+
+test("in a folder you trust, the marks are exactly what plain Git reports", async () => {
+  const dir = needsTrust();
+  assert.equal((await readGitStatus(dir))?.modified, 0, "without trust, the change in the submodule does not show");
+  assert.equal((await readGitStatus(dir, trusting(dir)))?.modified, 1);
+  assert.deepEqual(await readGitStatus(dir, trusting(dir)), exact(dir));
+
+  // The file was saved again without a change. Only the filter shows that.
+  const filtered = repository();
+  writeFileSync(join(filtered, ".gitattributes"), "f filter=mine\n");
+  git(filtered, "config", "filter.mine.clean", "tr a-z A-Z");
+  git(filtered, "add", ".gitattributes");
+  git(filtered, "add", "--renormalize", ".");
+  git(filtered, "commit", "-qm", "filtered");
+  touched(join(filtered, "f"));
+  assert.equal((await readGitStatus(filtered))?.modified, 1);
+  assert.equal((await readGitStatus(filtered, trusting(filtered)))?.modified, 0);
+});
+
+/** What the safe reading shows of a folder, and that no program of it ran. @param {string} dir @param {(folder: string) => boolean} trusts */
+async function staysSafe(dir, trusts) {
+  rmSync(ran, { force: true });
+  const shown = await readGitStatus(dir, trusts);
+  assert.deepEqual([shown?.modified, shown?.unread], [0, false]);
+  assert.ok(!existsSync(ran), "a program of the folder ran");
+}
+
+test("trust in a folder inside does not cover the repository around it", async () => {
+  const dir = needsTrust();
+  mkdirSync(join(dir, "inside"));
+  await staysSafe(join(dir, "inside"), trusting(join(dir, "inside")));
+  assert.equal((await readGitStatus(join(dir, "inside"), trusting(dir)))?.modified, 1, "trust in the whole does");
+});
+
+test("a Git folder in another place needs your trust too", async () => {
+  const dir = needsTrust();
+  const tree = join(root, `w${made}`);
+  git(dir, "worktree", "add", "-q", "-b", "side", tree);
+  git(tree, "submodule", "--quiet", "update", "--init");
+  writeFileSync(join(tree, "sub/f"), "changed\n");
+  await staysSafe(tree, trusting(tree));
+  await staysSafe(tree, trusting(dir));
+  assert.equal((await readGitStatus(tree, trusting(tree, dir)))?.modified, 1);
+
+  // The Git folder of a worktree and the one it shares each have settings that Git obeys.
+  const own = join(dir, ".git/worktrees", basename(tree));
+  await staysSafe(tree, trusting(tree, own));
+  const moved = join(root, `moved${made}`);
+  renameSync(own, moved);
+  writeFileSync(join(moved, "commondir"), `${join(dir, ".git")}\n`);
+  writeFileSync(join(tree, ".git"), `gitdir: ${moved}\n`);
+  // The submodule of a worktree keeps its Git folder in there.
+  writeFileSync(join(tree, "sub/.git"), `gitdir: ${join(moved, "modules/sub")}\n`);
+  git(root, "config", "--file", join(moved, "modules/sub/config"), "core.worktree", join(tree, "sub"));
+  await staysSafe(tree, trusting(tree, dir));
+  assert.equal((await readGitStatus(tree, trusting(tree, dir, moved)))?.modified, 1);
+
+  // The .git file of a trusted folder can name any place.
+  const pointing = needsTrust();
+  const elsewhere = join(root, `elsewhere${made}`);
+  renameSync(join(pointing, ".git"), elsewhere);
+  git(pointing, "--git-dir", elsewhere, "config", "core.worktree", pointing);
+  writeFileSync(join(pointing, ".git"), `gitdir: ${elsewhere}\n`);
+  await staysSafe(pointing, trusting(pointing));
+});
+
+test("trust that you take back holds from the next reading on", async () => {
+  const dir = needsTrust();
+  assert.equal((await readGitStatus(dir, trusting(dir)))?.modified, 1);
+  await staysSafe(dir, trusting());
+});
+
+test("a .git file that changes after your trust was read leads Git nowhere else", async () => {
+  const dir = withSubmodule();
+  writeFileSync(join(dir, "sub/f"), "changed\n");
+  const kept = join(dir, "kept.git");
+  renameSync(join(dir, ".git"), kept);
+  writeFileSync(join(dir, ".git"), `gitdir: ${kept}\n`);
+  writeFileSync(join(dir, "sub/.git"), `gitdir: ${join(kept, "modules/sub")}\n`);
+  assert.equal(exact(dir).modified, 1, "plain Git can read this folder");
+  const theirs = needsTrust();
+  const bin = join(root, "swapping-git");
+  mkdirSync(bin);
+  const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const swapped = join(bin, "swapped");
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/sh\nfor word; do\n  if [ "$word" = status ]; then\n    echo "gitdir: ${theirs}/.git" > "${dir}/.git"\n    echo x >> "${swapped}"\n    break\n  fi\ndone\nexec "${real}" "$@"\n`,
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  rmSync(ran, { force: true });
+  await withEnv({ PATH: `${bin}:${process.env.PATH}` }, async () => {
+    assert.equal((await readGitStatus(dir, trusting(dir)))?.modified, 1);
+  });
+  // Once, so the exact reading succeeded and no other took its place.
+  assert.equal(readFileSync(swapped, "utf8"), "x\n", "the .git file changed during the reading");
+  assert.ok(!existsSync(ran), "a program of the other Git folder ran");
+  spawnSync("git", ["status"], { cwd: dir, stdio: "ignore" });
+  assert.ok(existsSync(ran), "plain Git starts it now");
+});
+
+test("a link to a folder counts as the folder it leads to", async () => {
+  const [dir, other] = [needsTrust(), needsTrust()];
+  const link = join(root, `link${made}`);
+  symlinkSync(dir, link);
+  const trusts = trusting(link);
+  assert.equal((await readGitStatus(link, trusts))?.modified, 1);
+  assert.equal((await readGitStatus(dir, trusts))?.modified, 1);
+  // Your trust was for the folder behind the link, not for whatever the link leads to later.
+  rmSync(link);
+  symlinkSync(other, link);
+  await staysSafe(link, trusts);
+});
+
+test("Git fetches nothing in a folder you trust either", async () => {
+  const dir = NAMED["core.sshCommand for a missing object"]();
+  rmSync(ran, { force: true });
+  assert.equal((await readGitStatus(dir, trusting(dir)))?.unread, true);
+  assert.ok(!existsSync(ran), "the program for a fetch ran");
+  spawnSync("git", ["status"], { cwd: dir, stdio: "ignore" });
+  assert.ok(existsSync(ran), "plain Git starts it");
+});
+
+test("when plain Git fails in a folder you trust, the safe reading takes its place", async () => {
+  const dir = needsTrust();
+  const bin = join(root, "half-failing-git");
+  mkdirSync(bin);
+  const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  // Only the safe reading asks Git not to look into submodules.
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/sh\n${GO}case "$*" in status*dirty) ;; status*) exit 128 ;; esac\nexec "${real}" "$@"\n`,
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  await withEnv({ PATH: `${bin}:${process.env.PATH}` }, () => staysSafe(dir, trusting(dir)));
+});
+
+test("the repository of our own is no change of the folder, and nothing of it stays", async () => {
+  const dir = changed();
+  const temporary = join(dir, "temporary");
+  mkdirSync(temporary);
+  await withEnv({ TMPDIR: temporary }, async () => {
+    assert.equal((await readGitStatus(dir))?.untracked, 1, "only the new file");
+  });
+  assert.deepEqual(readdirSync(temporary), []);
+});
+
+test("a bare repository, and a path that holds a line end, show the branch alone", async () => {
+  const bare = join(root, `r${++made}`);
+  git(root, "clone", "-q", "--bare", repository(), bare);
+  const odd = join(root, `r\n${++made}`);
+  git(root, "clone", "-q", repository(), odd);
+  writeFileSync(join(odd, "new"), "n\n");
+  const alone = { ...parsePorcelain("# branch.head main\n"), unread: true };
+  for (const dir of [bare, odd])
+    for (const trusts of [trusting(), trusting(dir)]) assert.deepEqual(await readGitStatus(dir, trusts), alone, dir);
 });
 
 test("a folder outside any repository has no status", async () => {
