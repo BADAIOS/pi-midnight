@@ -127,10 +127,10 @@ function isCollapsible(message: string): boolean {
   );
 }
 
-/** Keep link targets byte for byte, strip other control sequences, and escape graphemes wider than `maxWidth`. */
+/** Keep links byte for byte, unless a target holds a control character, strip other control sequences, and escape graphemes wider than `maxWidth`. */
 function sanitizeText(text: string, maxWidth: number): string {
   return text
-    .split(/(\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\))/g)
+    .split(/(\x1b\]8;[^\x00-\x1f\x7f-\x9f]*(?:\x07|\x1b\\))/g)
     .map((part, index) => {
       if (index % 2) return part;
       const plain = stripTerminalSequences(part)
@@ -184,6 +184,8 @@ export function cardLines(
   } else {
     body = wrapTextWithAnsi(sanitizeText(`${prefix}${message}`, maxBody), maxBody);
   }
+  // A link that the notice never closes would go on through the frame and everything drawn after it.
+  body = body.map((line) => (line.includes("\x1b]8;") ? `${line}\x1b]8;;\x07` : line));
   // Each margin and each stroke starts from a reset, so only the inside is filled.
   const paint = (line: string) => RESET + margin + line + RESET + margin;
   const emphasize = (line: string, index: number) => (index === 0 ? line.replace(/^!/, "\x1b[1m!\x1b[22m") : line);

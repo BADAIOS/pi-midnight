@@ -20,6 +20,7 @@ import {
   footerLines,
   footerRowsWith,
   modelLine,
+  plainName,
   userMessageWithBracket,
 } from "../lib/layout.mjs";
 import { isLocalModel, resolveLocalHost, syncLocalHost } from "../lib/local.mjs";
@@ -396,14 +397,11 @@ function withMcp(statuses: ReadonlyMap<string, string>, text: string | undefined
 }
 
 function sessionTitleOf(ctx: ExtensionContext, event?: { name?: unknown }): string | undefined {
-  if (event && "name" in event) {
-    return typeof event.name === "string" && event.name.trim() ? event.name.trim() : undefined;
-  }
-  const name = ctx.sessionManager?.getSessionName?.();
-  return typeof name === "string" && name.trim() ? name.trim() : undefined;
+  const name = event && "name" in event ? event.name : ctx.sessionManager?.getSessionName?.();
+  return (typeof name === "string" && plainName(name).trim()) || undefined;
 }
 
-// Sets the terminal title to the exact session name when Pi exposes setTitle (TUI and RPC).
+// Sets the terminal title to the session name, without codes the terminal obeys, when Pi exposes setTitle (TUI and RPC).
 // Unnamed sessions leave Pi's usual title untouched.
 function applySessionTitle(ctx: ExtensionContext, event?: { name?: unknown }) {
   if (!ctx?.hasUI || typeof ctx.ui?.setTitle !== "function") return;
