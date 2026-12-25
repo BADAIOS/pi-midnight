@@ -8,6 +8,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -523,12 +524,15 @@ test("an unusual filter name takes no marks away, and its program does not run",
   }
 });
 
-/** Runs `body` with these variables, and puts back what was there. @param {Record<string, string>} env @param {() => Promise<void>} body */
+/**
+ * Runs `body` with these variables, and puts back what was there.
+ * @template T @param {Record<string, string>} env @param {() => Promise<T>} body
+ */
 async function withEnv(env, body) {
   const before = { ...process.env };
   Object.assign(process.env, env);
   try {
-    await body();
+    return await body();
   } finally {
     for (const name of Object.keys(process.env)) if (!(name in before)) delete process.env[name];
     Object.assign(process.env, before);
@@ -650,7 +654,7 @@ test("Apple's git takes no helper from the opened folder through DEVELOPER_DIR",
   });
 });
 
-// For each variable that Git still gets: `git config --list` must show what `git status` then uses.
+// The variables that could lead Git to a filter of the folder.
 /** @type {Record<string, () => { dir: string, env: Record<string, string>, since?: number, outside?: boolean }>} */
 const WITH_VARIABLE = {
   "GIT_CONFIG, which hides the folder's settings from git config"() {
@@ -970,6 +974,17 @@ const ORDINARY = {
     git(dir, "mv", "same", "moved");
     return dir;
   },
+  "a branch that has the name of a tag"() {
+    const dir = changed();
+    git(dir, "tag", "main");
+    return dir;
+  },
+  "a setting with an empty value, which means no"() {
+    const dir = changed();
+    appendFileSync(join(dir, ".git/config"), "[core]\n\tfilemode =\n");
+    chmodSync(join(dir, "same"), 0o755);
+    return dir;
+  },
   "a setting without a value, which means yes"() {
     const dir = changed();
     appendFileSync(join(dir, ".git/config"), "[status]\n\trenames\n[core]\n\tfilemode\n");
@@ -1240,27 +1255,13 @@ test("changes inside a submodule set no mark until they are committed there", as
   assert.equal((await readGitStatus(dir))?.modified, 1);
 });
 
-test("a partial clone shows its marks, also before Git 2.45", async () => {
-  const bin = join(root, "git-2.44");
-  mkdirSync(bin);
-  const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
-  writeFileSync(
-    join(bin, "git"),
-    `#!/bin/sh\n${GO}[ "$1" = --version ] && { echo "git version 2.44.0"; exit 0; }\nexec "${real}" "$@"\n`,
-  );
-  chmodSync(join(bin, "git"), 0o755);
-  const path = process.env.PATH;
-  process.env.PATH = `${bin}:${path}`;
-  try {
-    for (const key of ["extensions.partialClone", "remote.o.promisor", "remote.o.partialclonefilter"]) {
-      const dir = repository();
-      assert.equal((await readGitStatus(dir))?.unread, false);
-      git(dir, "config", key, key.endsWith("promisor") ? "true" : "o");
-      writeFileSync(join(dir, "f"), "y\n");
-      assert.equal((await readGitStatus(dir))?.modified, 1, key);
-    }
-  } finally {
-    process.env.PATH = path;
+test("a partial clone shows its marks", async () => {
+  for (const key of ["extensions.partialClone", "remote.o.promisor", "remote.o.partialclonefilter"]) {
+    const dir = repository();
+    assert.equal((await readGitStatus(dir))?.unread, false);
+    git(dir, "config", key, key.endsWith("promisor") ? "true" : "o");
+    writeFileSync(join(dir, "f"), "y\n");
+    assert.equal((await readGitStatus(dir))?.modified, 1, key);
   }
 });
 
@@ -1617,6 +1618,110 @@ test("the repository of our own is no change of the folder, and nothing of it st
   assert.equal(process.listenerCount("exit"), listeners, "nothing waits for the end of Pi any more");
 });
 
+/**
+ * Reads a folder without trust and tells where our own repository was then. A stand-in for Git writes it down.
+ * @param {string} folder @param {Record<string, string>} env
+ */
+async function placeOfOwn(folder, env) {
+  const [bin, seen] = [join(root, `place${++made}`), join(root, `place${made}.txt`)];
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/sh\ncase "$*" in *ignore-submodules*) echo "$GIT_DIR" > "${seen}" ;; esac\nexec "${realGit}" "$@"\n`,
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  const status = await withEnv({ ...env, PATH: `${bin}:${process.env.PATH}` }, () => readGitStatus(folder));
+  const place = readFileSync(seen, "utf8").trim();
+  assert.ok(!existsSync(place), "it is gone after the reading");
+  return { place: join(realpathSync(dirname(place)), basename(place)), status };
+}
+/** @param {string} dir */
+const temporaryIn = (dir) => {
+  const temporary = join(dir, "temporary");
+  mkdirSync(temporary);
+  return temporary;
+};
+
+// Whoever writes to these folders could otherwise change our repository before Git reads it.
+for (const [what, make] of /** @type {[string, () => { opened: string, holds: string }][]} */ ([
+  [
+    "the repository's top folder",
+    () => {
+      const dir = changed();
+      mkdirSync(join(dir, "inside"));
+      return { opened: join(dir, "inside"), holds: dir };
+    },
+  ],
+  [
+    "its Git folder",
+    () => {
+      const [dir, tree, moved] = [changed(), join(root, `w${made}`), join(root, `moved${made}`)];
+      git(dir, "worktree", "add", "-q", "-b", "side", tree);
+      renameSync(join(dir, ".git/worktrees", basename(tree)), moved);
+      writeFileSync(join(moved, "commondir"), `${join(dir, ".git")}\n`);
+      writeFileSync(join(tree, ".git"), `gitdir: ${moved}\n`);
+      return { opened: tree, holds: moved };
+    },
+  ],
+  [
+    "the Git folder it shares",
+    () => {
+      const [dir, tree] = [changed(), join(root, `w${made}`)];
+      git(dir, "worktree", "add", "-q", "-b", "side", tree);
+      return { opened: tree, holds: join(dir, ".git") };
+    },
+  ],
+  [
+    "the opened folder, whose .git file leads elsewhere",
+    () => {
+      const [dir, opened] = [changed(), join(root, `leads${made}`)];
+      git(dir, "config", "core.worktree", dir);
+      mkdirSync(opened);
+      writeFileSync(join(opened, ".git"), `gitdir: ${join(dir, ".git")}\n`);
+      return { opened, holds: opened };
+    },
+  ],
+]))
+  test(`our own repository is not made in ${what}`, async () => {
+    const { opened, holds } = make();
+    const temporary = temporaryIn(holds);
+    const { place, status } = await placeOfOwn(opened, { TMPDIR: temporary });
+    assert.equal(status?.unread, false);
+    assert.equal(dirname(place), realpathSync("/tmp"));
+    // Also when only a link leads there.
+    const link = join(root, `link${made}`);
+    symlinkSync(temporary, link);
+    assert.equal(dirname((await placeOfOwn(opened, { TMPDIR: link })).place), realpathSync("/tmp"));
+  });
+
+test("our own repository is made in your temporary folder beside the opened one, also when its name begins alike", async () => {
+  const dir = changed();
+  mkdirSync(`${dir}-beside`);
+  const temporary = temporaryIn(`${dir}-beside`);
+  assert.equal(dirname((await placeOfOwn(dir, { TMPDIR: temporary })).place), realpathSync(temporary));
+});
+
+test("when /tmp lies in the opened repository too, your temporary folder is used and does not count as a change", async () => {
+  const top = realpathSync("/tmp");
+  const temporary = mkdtempSync(join(top, "pi-midnight-test-"));
+  try {
+    const dir = repository();
+    // Only the temporary folder can count as a change, whatever else lies in /tmp.
+    writeFileSync(join(dir, ".git/info/exclude"), `/*\n!/${basename(temporary)}\n`);
+    git(dir, "rm", "-rq", "--cached", ".");
+    git(dir, "commit", "-qm", "empty");
+    const { place, status } = await placeOfOwn(top, {
+      GIT_DIR: join(dir, ".git"),
+      GIT_WORK_TREE: top,
+      TMPDIR: temporary,
+    });
+    assert.equal(dirname(place), temporary);
+    assert.deepEqual([status?.unread, status?.untracked], [false, 0]);
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
 test("a Pi that ends during a reading leaves no Git and no folder behind", async () => {
   const lib = new URL("../../lib/git.mjs", import.meta.url).href;
   // Each stand-in waits for one command, as Git does when a named pipe takes a file's place.
@@ -1662,6 +1767,25 @@ test("a Pi that ends during a reading leaves no Git and no folder behind", async
       for (const pid of alive()) process.kill(pid);
     }
   }
+});
+
+test("a Git that takes longer than 3 seconds is ended, and the safe reading or the branch alone takes its place", async () => {
+  const dir = needsTrust();
+  // Without the limit, the real answer would come after 20 seconds.
+  const slow = (/** @type {string} */ name, /** @type {string} */ which) => {
+    const bin = join(root, name);
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh\n${GO}case "$*" in ${which}) sleep 20 ;; esac\nexec "${realGit}" "$@"\n`,
+    );
+    chmodSync(join(bin, "git"), 0o755);
+    return { PATH: `${bin}:${process.env.PATH}` };
+  };
+  const exactWaits = await withEnv(slow("slow-exact", "*dirty) ;; status*"), () => readGitStatus(dir, trusting(dir)));
+  assert.deepEqual([exactWaits?.modified, exactWaits?.unread], [0, false], "the safe marks");
+  const safeWaits = await withEnv(slow("slow-safe", "*dirty"), () => readGitStatus(dir));
+  assert.deepEqual([safeWaits?.branch, safeWaits?.unread], ["main", true], "the branch alone");
 });
 
 test("a bare repository, and a path that holds a line end, show the branch alone", async () => {

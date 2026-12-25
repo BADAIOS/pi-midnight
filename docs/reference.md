@@ -42,13 +42,15 @@ In `WORK  my-project | fix-login on * main [!?^]`, the branch is `main`. The mar
 
 A folder's own Git config can name programs that `git status` starts, and Pi reads the status as soon as it opens a folder. pi-midnight therefore does not run `git status` in the folder's own repository. It makes an empty repository in your temporary folder for each reading, compares the folder's files there, and then deletes that repository.
 
+Nobody else may write to that repository, so pi-midnight uses `/tmp` when your temporary folder lies inside the folder you open or its repository. When `/tmp` lies inside too, for example because you open `/` as a repository, your temporary folder is used after all. Someone who can write there during the reading can then still start a program.
+
 When Pi exits during a reading, pi-midnight ends the Git processes it started and deletes the repository. If Pi is killed with `SIGKILL` or crashes, a folder named `pi-midnight-git-` and six characters can stay in your temporary folder. You can delete it.
 
 That repository knows none of the folder's filters, hooks or other programs, also not one that is added during the reading. It fetches nothing and checks no signatures. The filters in your own Git config, such as Git LFS, are off too, because the folder decides which files they read and what they start.
 
 So the marks can differ from what `git status` shows in a terminal:
 
-- Uncommitted changes inside a submodule do not set `!`. A submodule at another commit does.
+- Uncommitted changes inside a submodule do not set `!`. A submodule at another commit does, also one that the folder's settings tell Git to ignore.
 - In a repository that uses Git LFS, `!` shows right after you clone it, although nothing changed, until you or a tool runs `git status` there. It also shows after a file is saved without changes. The same can happen with any other filter, such as git-crypt.
 - After `git replace` on the checked-out commit, the marks compare with the original commit.
 
@@ -56,7 +58,7 @@ When a folder's `.git` file leads to another repository, the status line shows t
 
 #### Exact marks in a folder you trust
 
-Run `/trust` in Pi and choose to trust the folder. From the next reading on, the marks are what `git status` reports there, with its filters and submodules. Git then also starts the programs that the folder names, so trust only a folder that nobody else can change without your knowledge.
+Run `/trust` in Pi and choose to trust the folder. From the next reading on, the marks are what `git status` reports there, with its filters and submodules. Git then also starts the programs that the folder names, so trust only a folder that nobody else can change or replace without your knowledge. The same goes for the folders above it.
 
 - Your decision has to cover the folder you open, under the name you open it with, and the top folder of the repository. Trust in a folder inside the repository is not enough, because Git obeys the settings of the whole repository.
 - When the repository's Git folder lies elsewhere, as in a linked worktree, your decision has to cover that place too.
@@ -65,7 +67,7 @@ Run `/trust` in Pi and choose to trust the folder. From the next reading on, the
 - When you take your trust back with `/trust`, or start Pi with `--no-approve`, the next reading is the safe one again.
 - Pi asks about few folders by itself, and treats the others as trusted. pi-midnight does not count that. Only a decision you saved gives exact marks.
 
-Git still fetches nothing in a trusted folder. If it cannot give the marks there within 3 seconds, pi-midnight reads them the safe way.
+Git still fetches nothing in a trusted folder. If it cannot give the marks there within 3 seconds, pi-midnight ends it and reads them the safe way. A program that Git started there can go on until it is done, also after Pi exits.
 
 #### When the marks are missing
 
@@ -75,6 +77,7 @@ The branch appears with `[no marks]` in place of the marks in these cases:
 - The repository is bare, or its path holds a line end.
 - A partial clone lacks an object that the comparison needs.
 - pi-midnight cannot make its repository in the temporary folder.
+- Git lists more than 4 MB of changes, as with tens of thousands of untracked files.
 - Git cannot read the changes for another reason, or takes longer than 3 seconds.
 
 pi-midnight does not run `git status` in the folder itself instead.
