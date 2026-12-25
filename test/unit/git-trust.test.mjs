@@ -6,13 +6,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { stripVTControlCharacters } from "node:util";
 import "../helpers/pi-runtime.mjs";
-import { tempDir } from "../helpers/temp-dir.mjs";
+import { processTempDir, tempDir } from "../helpers/temp-dir.mjs";
 
 const { ProjectTrustStore } = await import("@earendil-works/pi-coding-agent");
 const { default: look } = await import("../../extensions/theme.ts");
 const { readGitStatus } = await import("../../lib/git.mjs");
 // A home of its own, so that no test reads the settings of the person who runs it.
-process.env.HOME = tempDir("git-trust-home-");
+process.env.HOME = processTempDir("git-trust-home-");
 delete process.env.XDG_CONFIG_HOME;
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 const theme = { fg: (_t, text) => text, bold: (text) => text, style: (text) => text, getFgAnsi: () => "" };
@@ -174,6 +174,6 @@ test('"Do not trust" for the folder\'s name on disk holds under another spelling
   assert.equal((await readGitStatus(opened, saved))?.unread, false);
   assert.ok(!existsSync(ran), "a program of the trusted repository ran");
   store.set(onDisk, true);
-  await readGitStatus(onDisk, saved);
+  await readGitStatus(opened, saved);
   assert.ok(existsSync(ran), "with trust under both names, plain Git reads it");
 });
