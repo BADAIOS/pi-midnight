@@ -820,8 +820,7 @@ const ORDINARY = {
     writeFileSync(join(dir, "in/g"), "changed\n");
     return dir;
   },
-  "a partial clone, since Git 2.45"() {
-    if (version < 2045) return undefined;
+  "a partial clone"() {
     const source = repository();
     git(source, "config", "uploadpack.allowFilter", "true");
     const dir = join(root, `r${++made}`);
@@ -829,8 +828,7 @@ const ORDINARY = {
     writeFileSync(join(dir, "f"), "changed\n");
     return dir;
   },
-  "a partial clone as older versions of Git set it up, since Git 2.45"() {
-    if (version < 2045) return undefined;
+  "a partial clone as older versions of Git set it up"() {
     const dir = repository();
     git(dir, "config", "core.repositoryFormatVersion", "1");
     git(dir, "config", "extensions.partialClone", "origin");
@@ -975,6 +973,9 @@ const ORDINARY = {
     const dir = changed();
     appendFileSync(join(dir, ".git/config"), "[status]\n\trenames\n[core]\n\tfilemode\n");
     return dir;
+  },
+  "a setting without a value, where no setting would mean no"() {
+    return savedAgain((dir) => appendFileSync(join(dir, ".git/config"), "[core]\n\tautocrlf\n"));
   },
   "a link to a folder inside the repository"() {
     const dir = changed();
@@ -1405,7 +1406,10 @@ test("a clone that lacks an object shows its branch, and says that the changes w
 /** @param {string[]} folders @returns {(folder: string) => boolean} */
 function trusting(...folders) {
   const saved = folders.map((folder) => realpathSync(folder));
-  return (folder) => saved.some((one) => folder === one || folder.startsWith(`${one}/`));
+  return (folder) => {
+    const real = realpathSync(folder);
+    return saved.some((one) => real === one || real.startsWith(`${one}/`));
+  };
 }
 /** Shows a change that only Git with the folder's own filter and submodules reads right, and names a program. */
 function needsTrust() {
@@ -1449,6 +1453,19 @@ test("trust in a folder inside does not cover the repository around it", async (
   assert.equal((await readGitStatus(join(dir, "inside"), trusting(dir)))?.modified, 1, "trust in the whole does");
 });
 
+test("a folder whose .git file leads into a repository you trust needs your trust itself", async () => {
+  const whole = needsTrust();
+  git(join(whole, "sub"), "config", "core.fsmonitor", program);
+  const stranger = join(root, `stranger${made}`);
+  mkdirSync(stranger);
+  writeFileSync(join(stranger, ".git"), `gitdir: ${join(whole, ".git/modules/sub")}\n`);
+  live(stranger);
+  assert.equal((await readGitStatus(stranger, trusting(whole)))?.unread, false);
+  assert.ok(!existsSync(ran), "whoever made the folder chose when a program of your repository ran");
+  await readGitStatus(stranger, trusting(whole, stranger));
+  assert.ok(existsSync(ran), "with trust in both, plain Git reads it");
+});
+
 test("a Git folder in another place needs your trust too", async () => {
   const dir = needsTrust();
   const tree = join(root, `w${made}`);
@@ -1457,6 +1474,10 @@ test("a Git folder in another place needs your trust too", async () => {
   writeFileSync(join(tree, "sub/f"), "changed\n");
   await staysSafe(tree, trusting(tree));
   await staysSafe(tree, trusting(dir));
+  // The top folder is still missing when you trust the opened folder and the Git folder.
+  const inside = join(tree, "inside");
+  mkdirSync(inside);
+  await staysSafe(inside, trusting(inside, dir));
   assert.equal((await readGitStatus(tree, trusting(tree, dir)))?.modified, 1);
 
   // The Git folder of a worktree and the one it shares each have settings that Git obeys.
@@ -1562,7 +1583,7 @@ test("a folder opened by a link shows its own repository, and never the one arou
     assert.deepEqual(shown, expected, who);
     assert.ok(!existsSync(ran), `${who}: a program of the repository around the link ran`);
     assert.deepEqual(
-      asked.filter((folder) => !folder.startsWith(realpathSync(own))),
+      asked.filter((folder) => !realpathSync(folder).startsWith(realpathSync(own))),
       [],
       `${who}: trust was asked for the wrong place`,
     );
@@ -1587,10 +1608,72 @@ test("the repository of our own is no change of the folder, and nothing of it st
   const dir = changed();
   const temporary = join(dir, "temporary");
   mkdirSync(temporary);
+  const listeners = process.listenerCount("exit");
   await withEnv({ TMPDIR: temporary }, async () => {
     assert.equal((await readGitStatus(dir))?.untracked, 1, "only the new file");
   });
   assert.deepEqual(readdirSync(temporary), []);
+  assert.equal(process.listenerCount("exit"), listeners, "nothing waits for the end of Pi any more");
+});
+
+test("a Pi that ends during a reading leaves no Git and no folder behind", async () => {
+  const lib = new URL("../../lib/git.mjs", import.meta.url).href;
+  // Each stand-in waits for one command, as Git does when a named pipe takes a file's place.
+  for (const [command, count] of /** @type {[string, number][]} */ ([
+    ["status", 1],
+    ["config", 2],
+  ])) {
+    const dir = changed();
+    const [bin, temporary] = [join(root, `waiting-${command}`), join(root, `temporary-${command}`)];
+    for (const one of [bin, temporary]) mkdirSync(one);
+    const waiting = join(bin, "waiting");
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh\n${GO}if [ "$1" = ${command} ]; then echo $$ >> "${waiting}"; exec sleep 60; fi\nexec "${realGit}" "$@"\n`,
+    );
+    chmodSync(join(bin, "git"), 0o755);
+    const { status } = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { existsSync, readFileSync } from "node:fs";
+        import { readGitStatus } from ${JSON.stringify(lib)};
+        readGitStatus(${JSON.stringify(dir)}).then(() => process.exit(3));
+        const file = ${JSON.stringify(waiting)};
+        setInterval(() => {
+          if (existsSync(file) && readFileSync(file, "utf8").split("\\n").length > ${count}) process.exit(0);
+        }, 10);`,
+      ],
+      { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: temporary }, stdio: "ignore" },
+    );
+    const pids = readFileSync(waiting, "utf8").trim().split("\n").map(Number);
+    const alive = () =>
+      pids.filter((pid) => {
+        try {
+          process.kill(pid, 0);
+        } catch {
+          return false;
+        }
+        try {
+          // A container without an init process keeps an ended one in the list, in state Z.
+          return !readFileSync(`/proc/${pid}/stat`, "utf8").includes(") Z ");
+        } catch {
+          return true;
+        }
+      });
+    try {
+      assert.equal(status, 0, `${command}: it ended while Git waited`);
+      for (let i = 0; i < 100 && alive().length; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.deepEqual(
+        { git: alive().length, folders: readdirSync(temporary).length },
+        { git: 0, folders: 0 },
+        command,
+      );
+    } finally {
+      for (const pid of alive()) process.kill(pid);
+    }
+  }
 });
 
 test("a bare repository, and a path that holds a line end, show the branch alone", async () => {

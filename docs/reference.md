@@ -42,6 +42,8 @@ In `WORK  my-project | fix-login on * main [!?^]`, the branch is `main`. The mar
 
 A folder's own Git config can name programs that `git status` starts, and Pi reads the status as soon as it opens a folder. pi-midnight therefore does not run `git status` in the folder's own repository. It makes an empty repository in your temporary folder for each reading, compares the folder's files there, and then deletes that repository.
 
+When Pi exits during a reading, pi-midnight ends the Git processes it started and deletes the repository. If Pi is killed with `SIGKILL` or crashes, a folder named `pi-midnight-git-` and six characters can stay in your temporary folder. You can delete it.
+
 That repository knows none of the folder's filters, hooks or other programs, also not one that is added during the reading. It fetches nothing and checks no signatures. The filters in your own Git config, such as Git LFS, are off too, because the folder decides which files they read and what they start.
 
 So the marks can differ from what `git status` shows in a terminal:
@@ -50,13 +52,16 @@ So the marks can differ from what `git status` shows in a terminal:
 - In a repository that uses Git LFS, `!` shows right after you clone it, although nothing changed, until you or a tool runs `git status` there. It also shows after a file is saved without changes. The same can happen with any other filter, such as git-crypt.
 - After `git replace` on the checked-out commit, the marks compare with the original commit.
 
+When a folder's `.git` file leads to another repository, the status line shows the branch and marks of that repository, as Git does. Linked worktrees and submodules work this way.
+
 #### Exact marks in a folder you trust
 
 Run `/trust` in Pi and choose to trust the folder. From the next reading on, the marks are what `git status` reports there, with its filters and submodules. Git then also starts the programs that the folder names, so trust only a folder that nobody else can change without your knowledge.
 
-- Your decision has to cover the top folder of the repository. Trust in a folder inside it is not enough, because Git obeys the settings of the whole repository.
+- Your decision has to cover the folder you open, under the name you open it with, and the top folder of the repository. Trust in a folder inside the repository is not enough, because Git obeys the settings of the whole repository.
 - When the repository's Git folder lies elsewhere, as in a linked worktree, your decision has to cover that place too.
 - Trust covers every folder inside the one you trust. When you trust the folder that holds all your projects, that includes an archive you unpack there.
+- Trust in a repository covers its submodules, also one you marked "Do not trust". Git reads them for the marks and starts the programs that they name.
 - When you take your trust back with `/trust`, or start Pi with `--no-approve`, the next reading is the safe one again.
 - Pi asks about few folders by itself, and treats the others as trusted. pi-midnight does not count that. Only a decision you saved gives exact marks.
 

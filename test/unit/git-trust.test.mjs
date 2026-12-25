@@ -1,7 +1,7 @@
 // The status line's change marks follow the decision that you save with Pi's /trust.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { stripVTControlCharacters } from "node:util";
@@ -10,6 +10,7 @@ import { tempDir } from "../helpers/temp-dir.mjs";
 
 const { ProjectTrustStore } = await import("@earendil-works/pi-coding-agent");
 const { default: look } = await import("../../extensions/theme.ts");
+const { readGitStatus } = await import("../../lib/git.mjs");
 const theme = { fg: (_t, text) => text, bold: (text) => text, style: (text) => text, getFgAnsi: () => "" };
 
 test("exact marks show only while a saved /trust decision covers the folder", async () => {
@@ -119,3 +120,30 @@ test("exact marks show only while a saved /trust decision covers the folder", as
     else process.env.PI_CODING_AGENT_DIR = before;
   }
 });
+
+// Pi saves a decision under the spelling you opened the folder with. macOS finds the folder under each of them.
+for (const [what, disk, typed] of [
+  ["capital letters", "UntrustedRepo", "untrustedrepo"],
+  ["an accent", "caf\u00e9", "cafe\u0301"],
+])
+  test(`"Do not trust" holds for the folder as you opened it, spelled with ${what} on disk`, async (t) => {
+    const root = tempDir("git-spelling-");
+    const [parent, agent, ran, program] = ["parent", "agent", "ran", "program"].map((name) => join(root, name));
+    const [onDisk, opened] = [join(parent, disk), join(parent, typed)];
+    for (const folder of [agent, onDisk]) mkdirSync(folder, { recursive: true });
+    if (!existsSync(opened)) return t.skip("this volume tells the two spellings apart");
+    writeFileSync(program, `#!/bin/sh\necho ran >> '${ran}'\nexit 1\n`);
+    chmodSync(program, 0o755);
+    const git = (/** @type {string[]} */ ...args) => execFileSync("git", args, { cwd: onDisk, stdio: "ignore" });
+    git("init", "-q", "-b", "main");
+    git("config", "core.fsmonitor", program);
+    const store = new ProjectTrustStore(agent);
+    store.set(parent, true);
+    store.set(opened, false);
+    const saved = (/** @type {string} */ folder) => store.get(folder) === true;
+
+    assert.equal((await readGitStatus(opened, saved))?.unread, false);
+    assert.ok(!existsSync(ran), "a program of the folder ran");
+    git("status");
+    assert.ok(existsSync(ran), "plain Git starts it, so this case tests something");
+  });
