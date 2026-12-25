@@ -789,12 +789,17 @@ test("the Codex program runs none of the opened folder's programs, and does not 
     { mode: 0o755 },
   );
   for (const folder of [opened, join(opened, "node_modules/.bin")])
-    writeFileSync(join(folder, "node"), `#!/bin/sh\necho ran >> "${ran}"\n`, { mode: 0o755 });
+    for (const name of ["node", "codex"])
+      writeFileSync(join(folder, name), `#!/bin/sh\necho ran >> "${ran}"\n`, { mode: 0o755 });
   const usual = `${dirname(process.execPath)}:/usr/bin:/bin`;
   const before = { cwd: process.cwd(), path: process.env.PATH };
   process.env.KEPT = "yes";
   process.chdir(opened);
   try {
+    for (const relative of ["./node_modules/.bin", "node_modules/.bin", "", "."]) {
+      assert.equal(locateCodexProgram(`${relative}:${bin}`), program, `${relative} before the program`);
+      assert.equal(locateCodexProgram(`${relative}:/no-such-folder`), undefined, `${relative} alone`);
+    }
     for (const PATH of [`./node_modules/.bin:${usual}`, `:${usual}`, `.:${usual}:`]) {
       process.env.PATH = PATH;
       await assert.rejects(readCodexProgram({ command: program }), /unavailable/);

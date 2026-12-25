@@ -17,7 +17,7 @@ See [Settings](settings.md) to change your setup. [For package authors](for-pack
 
 When the line is too narrow for both halves, the right half moves to a second row.
 
-pi-midnight reads git in the background, with `git config --list`, `git status` and `git rev-list`, never while drawing. Without git, the status line leaves the branch out.
+pi-midnight reads git in the background, never while drawing. It runs `git --version`, `git config --list`, `git status` and `git rev-list`, and `git symbolic-ref` when it reads only the branch. Without git, the status line leaves the branch out.
 
 If another package draws its own context meter and says so, pi-midnight draws none while that meter is on the status line, and that meter keeps its own colors. [Context meter](for-package-authors.md#context-meter) has the event.
 
@@ -40,24 +40,33 @@ In `WORK  my-project | fix-login on * main [!?^]`, the branch is `main`. The mar
 | `^` | Commits ahead of the upstream branch |
 | `v` | Commits behind the upstream branch |
 
-A folder's own Git config can name programs that `git status` starts, and Pi reads the status as soon as it opens a folder. pi-midnight therefore reads the changes only when it knows every setting that the folder's config gives. For these reads it turns off the filters that the config defines, its file-system monitor (`core.fsmonitor`), hooks, signature checks, and fetching of missing objects. Filters from your own Git config stay on, such as Git LFS, unless the folder's config names a program for Git LFS to run.
+A folder's own Git config can name programs that `git status` starts, and Pi reads the status as soon as it opens a folder. pi-midnight therefore reads the changes only when it knows every setting that the folder's config gives. For these reads it turns off every filter, the file-system monitor (`core.fsmonitor`), hooks, and fetching of missing objects. It checks no signatures. The filters in your own Git config, such as Git LFS, are off too, because the folder decides which files they read and what they start.
 
 So the marks can differ in two ways from what `git status` shows in a terminal:
 
 - Uncommitted changes inside a submodule do not set `!`. A submodule at another commit does.
-- In a repository whose own config defines a filter, such as git-crypt, a file that was saved without changes can show as modified.
+- In a repository that uses Git LFS, `!` shows right after you clone it, although nothing changed, until you or a tool runs `git status` there. It also shows after a file is saved without changes. The same can happen with any other filter, such as git-crypt.
 
 The branch appears with `[no marks]` in place of the marks when pi-midnight cannot read the changes safely:
 
 - The folder's config gives a setting that pi-midnight does not know.
-- The folder's config defines a filter whose name is empty or holds a space, an equals sign, or a character outside ASCII.
+- The folder's config or your own defines a filter whose name is empty or holds a space, an equals sign, a control character, or a character outside ASCII.
 - The folder's config is too large to read whole, or to turn off.
-- Git is older than 2.31, or older than 2.45 in a partial clone.
+- Git is older than 2.31.
+- Git is older than 2.45, and the folder's config or your own sets up a partial clone.
 - Git cannot read the changes this way, or takes longer than 3 seconds.
 
-`git config --list --show-scope` lists every setting. Those marked `local` or `worktree` are the folder's. Your own settings, in your home folder, do not count.
+`git config --list --show-scope --includes` lists every setting. Those marked `local` or `worktree` are the folder's. Those marked `system`, `global` or `command` are yours, and only the names of your filters count. On macOS, `unknown` marks the settings that come with Apple's Git.
 
 pi-midnight looks for Git only in the absolute entries of `PATH`, and hands only those on to Git. A relative or an empty entry names the folder you open, which must not choose the program. When no absolute entry holds Git, the status line leaves the branch out.
+
+Of the variables whose names start with `GIT_`, pi-midnight hands on only these to Git:
+
+- `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CEILING_DIRECTORIES` and `GIT_DISCOVERY_ACROSS_FILESYSTEM`.
+- `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_COUNT`, and the numbered `GIT_CONFIG_KEY_` and `GIT_CONFIG_VALUE_` variables.
+- `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM`, when they hold an absolute path.
+
+The marks therefore ignore every other one, such as `GIT_INDEX_FILE`, and the settings you give with `git -c` when you start Pi through Git. `HOME` and `XDG_CONFIG_HOME` also count only as absolute paths, because a relative path could make a file of the folder your own config.
 
 All of this is a fixed promise of pi-midnight, so no setting turns it off. `test/unit/git-status.test.mjs` proves it.
 

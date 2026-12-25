@@ -8,12 +8,14 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { parsePorcelain, readGitStatus } from "../../lib/git.mjs";
 import { processTempDir } from "../helpers/temp-dir.mjs";
@@ -234,7 +236,7 @@ test("no program of the folder runs when PATH names the folder itself", async ()
       chmodSync(join(folder, name), 0o755);
     }
   writeFileSync(join(dir, ".git/info/exclude"), "git\ntidy\nnode_modules\n");
-  // The person's own filter, by its bare name, as Git LFS installs it.
+  // A filter of the person, by its bare name, as Git LFS installs it. It is off, so nothing looks for it.
   writeFileSync(join(dir, ".git/info/attributes"), "* filter=mine\n");
   const config = readFileSync(globalConfig, "utf8");
   appendFileSync(globalConfig, `[filter "mine"]\n\tclean = tidy\n`);
@@ -256,56 +258,280 @@ test("no program of the folder runs when PATH names the folder itself", async ()
   }
 });
 
-test("Git LFS stays on, unless the folder names a program for LFS to run", async (t) => {
-  if (spawnSync("git", ["lfs", "version"], { stdio: "ignore" }).status !== 0) return t.skip("git-lfs is not installed");
+const LFS =
+  '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n';
+const hasLfs = spawnSync("git", ["lfs", "version"], { stdio: "ignore" }).status === 0;
+/** A repository with one file that Git LFS keeps, saved again without a change. */
+function withLfs() {
+  const dir = repository();
+  writeFileSync(join(dir, ".gitattributes"), "*.bin filter=lfs diff=lfs merge=lfs -text\n");
+  writeFileSync(join(dir, "a.bin"), "large\n");
+  git(dir, "add", ".");
+  git(dir, "commit", "-qm", "lfs");
+  touched(join(dir, "a.bin"));
+  return dir;
+}
+/** Runs `body` with more in the person's own config, and with more variables. @param {string} config @param {Record<string, string>} env @param {() => Promise<void>} body */
+async function asPerson(config, env, body) {
   const before = readFileSync(globalConfig, "utf8");
-  appendFileSync(
-    globalConfig,
-    '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n',
-  );
+  appendFileSync(globalConfig, config);
+  Object.assign(process.env, env);
   try {
-    const lfs = () => {
+    await body();
+  } finally {
+    for (const name of Object.keys(env)) delete process.env[name];
+    writeFileSync(globalConfig, before);
+  }
+}
+
+// The person's own filters are harmless, but the folder decides what they work on, and what they start in turn.
+/** @type {Record<string, { config?: string, env?: Record<string, string>, make: () => string, lfs?: boolean }>} */
+const THROUGH_OWN_FILTER = {
+  "an alias that the filter calls": {
+    config: '[alias]\n\ttidy = !cat\n[filter "mine"]\n\tclean = git tidy\n',
+    make() {
       const dir = repository();
-      writeFileSync(join(dir, ".gitattributes"), "*.bin filter=lfs diff=lfs merge=lfs -text\n");
-      writeFileSync(join(dir, "a.bin"), "large\n");
-      git(dir, "add", ".");
-      git(dir, "commit", "-qm", "lfs");
-      touched(join(dir, "a.bin"));
+      git(dir, "config", "alias.tidy", `!${program}`);
+      attributes(dir, "mine");
       return dir;
-    };
-    assert.equal((await readGitStatus(lfs()))?.modified, 0, "a touched LFS file is not modified");
-    const named = () => {
-      const dir = lfs();
+    },
+  },
+  "a filter from GIT_CONFIG_PARAMETERS, which wins over GIT_CONFIG_COUNT": {
+    env: { GIT_CONFIG_PARAMETERS: "'filter.mine.clean=git tidy'" },
+    make() {
+      const dir = repository();
+      git(dir, "config", "alias.tidy", `!${program}`);
+      attributes(dir, "mine");
+      return dir;
+    },
+  },
+  "a program for Git LFS to run": {
+    config: LFS,
+    lfs: true,
+    make() {
+      const dir = withLfs();
       git(dir, "config", "lfs.extension.x.clean", program);
       git(dir, "config", "lfs.extension.x.smudge", program);
       git(dir, "config", "lfs.extension.x.priority", "0");
       return dir;
+    },
+  },
+};
+for (const [name, { config = "", env = {}, make, lfs }] of Object.entries(THROUGH_OWN_FILTER))
+  test(`no program of the folder runs through the person's own filter: ${name}`, async (t) => {
+    if (lfs && !hasLfs) return t.skip("git-lfs is not installed");
+    await asPerson(config, env, async () => {
+      const [plain, dir] = [make(), make()];
+      rmSync(ran, { force: true });
+      spawnSync("git", ["status", "--porcelain=2"], { cwd: plain, stdio: "ignore" });
+      assert.ok(existsSync(ran), "plain Git starts it, so this case tests something");
+      rmSync(ran, { force: true });
+      assert.equal((await readGitStatus(dir))?.unread, false);
+      assert.ok(!existsSync(ran), "the status line does not");
+    });
+  });
+
+test("Git LFS writes nothing while the status is read, also not through a link out of the folder", async (t) => {
+  if (!hasLfs) return t.skip("git-lfs is not installed");
+  await asPerson(LFS, {}, async () => {
+    const make = () => {
+      const [dir, outside] = [withLfs(), join(root, `outside${made}`)];
+      mkdirSync(outside);
+      rmSync(join(dir, ".git/lfs"), { recursive: true, force: true });
+      symlinkSync(outside, join(dir, ".git/lfs"));
+      return { dir, outside };
     };
-    const plain = named();
-    rmSync(ran, { force: true });
-    spawnSync("git", ["status", "--porcelain=2"], { cwd: plain, stdio: "ignore" });
-    assert.ok(existsSync(ran), "plain Git starts it, so this case tests something");
-    const dir = named();
-    rmSync(ran, { force: true });
-    await readGitStatus(dir);
-    assert.ok(!existsSync(ran), "the status line does not");
+    const [plain, read] = [make(), make()];
+    spawnSync("git", ["status", "--porcelain=2"], { cwd: plain.dir, stdio: "ignore" });
+    assert.notDeepEqual(readdirSync(plain.outside), [], "plain Git lets Git LFS write there");
+    assert.equal((await readGitStatus(read.dir))?.unread, false);
+    assert.deepEqual(readdirSync(read.outside), []);
+  });
+});
+
+test("no filter of the person runs, so a file it changes can show as modified after it was saved again", async () => {
+  await asPerson(`[filter "mine"]\n\tclean = tr a-z A-Z\n`, {}, async () => {
+    const dir = repository();
+    writeFileSync(join(dir, ".gitattributes"), "f filter=mine\n");
+    git(dir, "add", ".gitattributes");
+    git(dir, "add", "--renormalize", ".");
+    git(dir, "commit", "-qm", "filtered");
+    touched(join(dir, "f"));
+    assert.equal((await readGitStatus(dir))?.modified, 1);
+    assert.equal(git(dir, "status", "--porcelain"), "", "with the filter, plain Git sees no change");
+  });
+});
+
+test("a filter of the person whose name cannot be given back to Git unchanged leaves the marks out", async () => {
+  for (const name of ["", "two words", "a=b", "d\u00e9but"])
+    await asPerson(`[filter "${name}"]\n\tclean = cat\n`, {}, async () => {
+      assert.equal((await readGitStatus(repository()))?.unread, true, JSON.stringify(name));
+    });
+});
+
+/** Runs `body` with these variables, and puts back what was there. @param {Record<string, string>} env @param {() => Promise<void>} body */
+async function withEnv(env, body) {
+  const before = { ...process.env };
+  Object.assign(process.env, env);
+  try {
+    await body();
   } finally {
-    writeFileSync(globalConfig, before);
+    for (const name of Object.keys(process.env)) if (!(name in before)) delete process.env[name];
+    Object.assign(process.env, before);
+  }
+}
+
+test("Git gets no GIT_ variable from the environment but the known ones", async () => {
+  const bin = join(root, "git-environment");
+  mkdirSync(bin);
+  const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const log = join(bin, "log");
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/sh\nenv | sed -n "s/^\\(GIT_[A-Z_0-9]*\\)=.*/$1 \\1/p" >> "${log}"\nexec "${real}" "$@"\n`,
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  const dir = repository();
+  const known = {
+    GIT_DIR: join(dir, ".git"),
+    GIT_WORK_TREE: dir,
+    GIT_CEILING_DIRECTORIES: root,
+    GIT_DISCOVERY_ACROSS_FILESYSTEM: "1",
+    GIT_CONFIG_GLOBAL: globalConfig,
+    GIT_CONFIG_SYSTEM: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "core.abbrev",
+    GIT_CONFIG_VALUE_0: "12",
+  };
+  const others = {
+    GIT_CONFIG: globalConfig,
+    GIT_CONFIG_PARAMETERS: "'core.abbrev=13'",
+    GIT_COMMON_DIR: join(dir, ".git"),
+    GIT_INDEX_FILE: join(dir, ".git/index"),
+    GIT_OBJECT_DIRECTORY: join(dir, ".git/objects"),
+    GIT_ATTR_SOURCE: "HEAD",
+    GIT_TRACE: join(bin, "trace"),
+    GIT_SSH_COMMAND: program,
+    GIT_EXTERNAL_DIFF: program,
+    GIT_INVENTED_LATER: "1",
+  };
+  await withEnv({ ...known, ...others, PATH: `${bin}:${process.env.PATH}` }, async () => {
+    assert.equal((await readGitStatus(dir))?.unread, false);
+  });
+  /** @type {Record<string, string[]>} */
+  const given = {};
+  for (const line of readFileSync(log, "utf8").trim().split("\n")) {
+    const [command, name] = line.split(" ");
+    given[command] = [...(given[command] ?? []), name];
+  }
+  const names = Object.keys(known);
+  assert.deepEqual(given.config.sort(), [...names].sort());
+  const own = [
+    "GIT_CONFIG_KEY_1",
+    "GIT_CONFIG_VALUE_1",
+    "GIT_OPTIONAL_LOCKS",
+    "GIT_NO_LAZY_FETCH",
+    "GIT_ALLOW_PROTOCOL",
+  ];
+  for (const command of ["status", "rev-list"]) assert.deepEqual(given[command].sort(), [...names, ...own].sort());
+});
+
+// For each variable that Git still gets: `git config --list` must show what `git status` then uses.
+/** @type {Record<string, () => { dir: string, env: Record<string, string>, since?: number, outside?: boolean }>} */
+const WITH_VARIABLE = {
+  "GIT_CONFIG, which hides the folder's settings from git config"() {
+    return { dir: withFilter(), env: { GIT_CONFIG: globalConfig } };
+  },
+  "GIT_DIR and GIT_WORK_TREE, which lead to another repository"() {
+    const other = withFilter();
+    return { dir: repository(), env: { GIT_DIR: join(other, ".git"), GIT_WORK_TREE: other } };
+  },
+  "a relative GIT_DIR"() {
+    return { dir: withFilter(), env: { GIT_DIR: ".git" } };
+  },
+  "GIT_CEILING_DIRECTORIES above the repository"() {
+    return { dir: withFilter(), env: { GIT_CEILING_DIRECTORIES: root } };
+  },
+  GIT_DISCOVERY_ACROSS_FILESYSTEM() {
+    return { dir: withFilter(), env: { GIT_DISCOVERY_ACROSS_FILESYSTEM: "1" } };
+  },
+  GIT_CONFIG_NOSYSTEM() {
+    return { dir: withFilter(), env: { GIT_CONFIG_NOSYSTEM: "1" } };
+  },
+  "a filter in the file of GIT_CONFIG_GLOBAL"() {
+    return { dir: named("mine"), env: { GIT_CONFIG_GLOBAL: configWithFilter() }, since: 2032 };
+  },
+  "a filter in the file of GIT_CONFIG_SYSTEM"() {
+    return { dir: named("mine"), env: { GIT_CONFIG_SYSTEM: configWithFilter() }, since: 2032 };
+  },
+  "a filter from GIT_CONFIG_COUNT"() {
+    return {
+      dir: named("mine"),
+      env: { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "filter.mine.clean", GIT_CONFIG_VALUE_0: program },
+    };
+  },
+};
+/** A repository whose files go through a filter of this name. @param {string} name */
+function named(name) {
+  const dir = repository();
+  attributes(dir, name);
+  return dir;
+}
+function withFilter() {
+  const dir = named("x");
+  git(dir, "config", "filter.x.clean", program);
+  return dir;
+}
+function configWithFilter() {
+  const file = join(root, `config${++made}`);
+  writeFileSync(file, `[filter "mine"]\n\tclean = ${program}\n`);
+  return file;
+}
+for (const [name, make] of Object.entries(WITH_VARIABLE))
+  test(`no filter runs, whatever the environment gives: ${name}`, async (t) => {
+    const [plain, read] = [make(), make()];
+    if (version < (plain.since ?? 0)) return t.skip("this Git does not read the variable");
+    await withEnv(plain.env, async () => {
+      rmSync(ran, { force: true });
+      spawnSync("git", ["status", "--porcelain=2"], { cwd: plain.dir, stdio: "ignore" });
+      assert.ok(existsSync(ran), "plain Git starts it, so this case tests something");
+    });
+    await withEnv(read.env, async () => {
+      rmSync(ran, { force: true });
+      assert.equal((await readGitStatus(read.dir))?.unread, false);
+      assert.ok(!existsSync(ran), "the status line does not");
+    });
+  });
+
+test("a relative path in the environment makes no file of the folder the person's own config", async () => {
+  /** @type {[Record<string, string>, string, number?][]} */
+  const cases = [
+    [{ HOME: "." }, ".gitconfig"],
+    [{ XDG_CONFIG_HOME: "conf" }, "conf/git/config"],
+    [{ GIT_CONFIG_GLOBAL: "theirs" }, "theirs", 2032],
+    [{ GIT_CONFIG_SYSTEM: "theirs" }, "theirs", 2032],
+  ];
+  for (const [env, file, since = 0] of cases) {
+    if (version < since) continue;
+    const dir = repository();
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    writeFileSync(join(dir, file), "[status]\n\tshowUntrackedFiles = no\n");
+    const [name] = Object.keys(env);
+    await withEnv(env, async () => {
+      assert.equal(git(dir, "status", "--porcelain"), "", `plain Git obeys the folder's file with ${name}`);
+      assert.equal((await readGitStatus(dir))?.untracked, 1, name);
+    });
   }
 });
 
-test("a filter from the person's own config stays on", async () => {
-  const before = readFileSync(globalConfig, "utf8");
-  appendFileSync(globalConfig, `[filter "mine"]\n\tclean = ${program}\n`);
-  try {
-    const dir = repository();
-    attributes(dir, "mine");
-    rmSync(ran, { force: true });
-    assert.equal((await readGitStatus(dir))?.modified, 0);
-    assert.ok(existsSync(ran));
-  } finally {
-    writeFileSync(globalConfig, before);
-  }
+test("a file named refs/stash does not hide the stash", async () => {
+  const dir = repository();
+  writeFileSync(join(dir, "f"), "changed\n");
+  git(dir, "stash", "-q");
+  mkdirSync(join(dir, "refs"));
+  writeFileSync(join(dir, "refs/stash"), "x\n");
+  assert.equal((await readGitStatus(dir))?.stashed, 1);
 });
 
 /** @type {Record<string, () => string | undefined>} */
@@ -443,12 +669,9 @@ for (const [name, make] of Object.entries(ORDINARY))
 test("the reads start no other program, also none that turning a setting off could name", async () => {
   const trace = join(root, "trace");
   const dir = NAMED["core.fsmonitor"]();
-  process.env.GIT_TRACE2_EVENT = trace;
-  try {
+  await asPerson(`[trace2]\n\teventTarget = ${trace}\n`, {}, async () => {
     assert.equal((await readGitStatus(dir))?.unread, false);
-  } finally {
-    delete process.env.GIT_TRACE2_EVENT;
-  }
+  });
   const events = readFileSync(trace, "utf8")
     .trim()
     .split("\n")
@@ -667,7 +890,7 @@ test("a partial clone leaves the marks out before Git 2.45, which can still star
   }
 });
 
-test("a partial clone in the person's own config starts no program of the folder before Git 2.45", async () => {
+test("a partial clone in the person's own config leaves the marks out before Git 2.45, and starts no fetch", async () => {
   // A Git before 2.45 does not know GIT_NO_LAZY_FETCH, and fetches an object that is missing. An alias of the folder can
   // stand in for the program of a protocol, so the folder must not know the name of the one that is allowed.
   const bin = join(root, "git-lazy");
@@ -705,8 +928,12 @@ test("a partial clone in the person's own config starts no program of the folder
       spawnSync("git", ["status"], { cwd: plain, env: { ...process.env, GIT_ALLOW_PROTOCOL: "none" } });
       assert.equal(existsSync(ran), true, `plain Git starts the program with ${name}`);
       rmSync(ran, { force: true });
+      const config = readFileSync(join(read, ".git/config"), "utf8");
       assert.equal((await readGitStatus(read))?.unread, true, name);
       assert.equal(existsSync(ran), false, `the folder's program ran with ${name}`);
+      assert.equal(readFileSync(join(read, ".git/config"), "utf8"), config, `a fetch wrote to it with ${name}`);
+      // Nothing is missing here, so only the setting can leave the marks out.
+      assert.equal((await readGitStatus(repository()))?.unread, true, `${name}, nothing missing`);
       process.env.PATH = path;
     }
   } finally {
@@ -738,7 +965,8 @@ test("a hook that the folder's config gives leaves the marks out, whatever its n
     };
     rmSync(ran, { force: true });
     spawnSync("git", ["status"], { cwd: make(), stdio: "ignore" });
-    assert.ok(existsSync(ran), `plain Git starts the hook with ${name}`);
+    // Git 2.54 starts all four. Git 2.56 no longer starts one without a name, and the marks stay out all the same.
+    if (name === "a name") assert.ok(existsSync(ran), `plain Git starts the hook with ${name}`);
     const dir = make();
     rmSync(ran, { force: true });
     assert.equal((await readGitStatus(dir))?.unread, true, name);
@@ -786,6 +1014,10 @@ test("a name that is not valid UTF-8 hides no filter and no partial clone", asyn
       }
       assert.equal((await readGitStatus(dir))?.unread, true, "remote");
       assert.equal(existsSync(ran), false, "the status line starts nothing");
+      // Nothing is missing here, so only the setting can leave the marks out.
+      const whole = repository();
+      appendFileSync(join(whole, ".git/config"), bytes('[remote "', name, '"]\n\tpromisor = true\n'));
+      assert.equal((await readGitStatus(whole))?.unread, PATH !== path || version < 2045, "nothing missing");
     }
   } finally {
     process.env.PATH = path;
