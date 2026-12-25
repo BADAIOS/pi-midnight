@@ -20,6 +20,7 @@ import {
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { after, before, test } from "node:test";
 import { parsePorcelain, readGitStatus } from "../../lib/git.mjs";
+import { exited } from "../helpers/processes.mjs";
 import { processTempDir } from "../helpers/temp-dir.mjs";
 
 const root = processTempDir("git-status-");
@@ -1648,20 +1649,7 @@ test("a Pi that ends during a reading leaves no Git and no folder behind", async
       { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: temporary }, stdio: "ignore" },
     );
     const pids = readFileSync(waiting, "utf8").trim().split("\n").map(Number);
-    const alive = () =>
-      pids.filter((pid) => {
-        try {
-          process.kill(pid, 0);
-        } catch {
-          return false;
-        }
-        try {
-          // A container without an init process keeps an ended one in the list, in state Z.
-          return !readFileSync(`/proc/${pid}/stat`, "utf8").includes(") Z ");
-        } catch {
-          return true;
-        }
-      });
+    const alive = () => pids.filter((pid) => !exited(pid));
     try {
       assert.equal(status, 0, `${command}: it ended while Git waited`);
       for (let i = 0; i < 100 && alive().length; i++) await new Promise((resolve) => setTimeout(resolve, 20));
