@@ -15,7 +15,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { after, before, test } from "node:test";
 import { parsePorcelain, readGitStatus } from "../../lib/git.mjs";
 import { processTempDir } from "../helpers/temp-dir.mjs";
@@ -44,6 +44,8 @@ before(() => {
   // The person's own config is found through HOME, which every Git version reads.
   process.env.HOME = root;
   delete process.env.XDG_CONFIG_HOME;
+  // The computer's own system config must not decide what a test finds.
+  process.env.GIT_CONFIG_NOSYSTEM = "1";
 });
 after(() => {
   for (const name of Object.keys(process.env)) if (name.startsWith("GIT_")) delete process.env[name];
@@ -126,6 +128,12 @@ const NAMED = {
     const dir = repository();
     appendFileSync(join(dir, ".git/config"), `[filter "a\u2028b\u2029c"]\n\tclean = ${program}\n`);
     attributes(dir, "a\u2028b\u2029c");
+    return dir;
+  },
+  "a filter whose name holds a control character"() {
+    const dir = repository();
+    appendFileSync(join(dir, ".git/config"), `[filter "a\x7fb"]\n\tclean = ${program}\n`);
+    attributes(dir, "a\x7fb");
     return dir;
   },
   "a filter whose name is not valid UTF-8"() {
@@ -298,8 +306,18 @@ const THROUGH_OWN_FILTER = {
       return dir;
     },
   },
+  "a filter that has only a process": {
+    config: '[alias]\n\ttidy = !cat\n[filter "mine"]\n\tprocess = git tidy\n',
+    make() {
+      const dir = repository();
+      git(dir, "config", "alias.tidy", `!${program}`);
+      attributes(dir, "mine");
+      return dir;
+    },
+  },
+  // Git prefers a process to the other commands, so only a process shows that the variable wins.
   "a filter from GIT_CONFIG_PARAMETERS, which wins over GIT_CONFIG_COUNT": {
-    env: { GIT_CONFIG_PARAMETERS: "'filter.mine.clean=git tidy'" },
+    env: { GIT_CONFIG_PARAMETERS: "'filter.mine.process=git tidy'" },
     make() {
       const dir = repository();
       git(dir, "config", "alias.tidy", `!${program}`);
@@ -365,7 +383,7 @@ test("no filter of the person runs, so a file it changes can show as modified af
 });
 
 test("a filter of the person whose name cannot be given back to Git unchanged leaves the marks out", async () => {
-  for (const name of ["", "two words", "a=b", "d\u00e9but"])
+  for (const name of ["", "two words", "a=b", "d\u00e9but", "a\x01b", "a\x7fb"])
     await asPerson(`[filter "${name}"]\n\tclean = cat\n`, {}, async () => {
       assert.equal((await readGitStatus(repository()))?.unread, true, JSON.stringify(name));
     });
@@ -457,13 +475,13 @@ test("Git gets only the known variables, and starts outside the opened folder", 
       assert.equal(got.folder, "/", command);
       const names = Object.keys(got).filter((name) => name !== "folder" && !shell.includes(name));
       const more = ["status", "rev-list"].includes(command) ? own : [];
-      // A Mac's own shell keeps DYLD_LIBRARY_PATH to itself.
+      // A Mac's own shell drops DYLD_LIBRARY_PATH, so only Linux shows here what became of it.
       const expected = [...Object.keys(known), "HOME", "PATH", "LD_LIBRARY_PATH", ...more];
       if (DEVELOPER_DIR === tools) expected.push("DEVELOPER_DIR");
       assert.deepEqual(names.filter((name) => name !== "DYLD_LIBRARY_PATH").sort(), expected.sort(), command);
-      assert.equal(got.PATH, `${bin}:${process.env.PATH}`, command);
+      assert.equal(got.PATH, `${bin}:${(process.env.PATH ?? "").split(":").filter(isAbsolute).join(":")}`, command);
       assert.equal(got.LD_LIBRARY_PATH, "/no such/a:/no such/b", command);
-      assert.ok([undefined, "/no such/c"].includes(got.DYLD_LIBRARY_PATH), command);
+      assert.equal(got.DYLD_LIBRARY_PATH, process.platform === "darwin" ? undefined : "/no such/c", command);
     }
   }
 });
@@ -514,7 +532,11 @@ const WITH_VARIABLE = {
     return { dir: named("mine"), env: { GIT_CONFIG_GLOBAL: configWithFilter() }, since: 2032 };
   },
   "a filter in the file of GIT_CONFIG_SYSTEM"() {
-    return { dir: named("mine"), env: { GIT_CONFIG_SYSTEM: configWithFilter() }, since: 2032 };
+    return {
+      dir: named("mine"),
+      env: { GIT_CONFIG_SYSTEM: configWithFilter(), GIT_CONFIG_NOSYSTEM: "0" },
+      since: 2032,
+    };
   },
   "a filter from GIT_CONFIG_COUNT"() {
     return {
@@ -561,7 +583,7 @@ test("a relative path in the environment makes no file of the folder the person'
     [{ HOME: "." }, ".gitconfig"],
     [{ XDG_CONFIG_HOME: "conf" }, "conf/git/config"],
     [{ GIT_CONFIG_GLOBAL: "theirs" }, "theirs", 2032],
-    [{ GIT_CONFIG_SYSTEM: "theirs" }, "theirs", 2032],
+    [{ GIT_CONFIG_SYSTEM: "theirs", GIT_CONFIG_NOSYSTEM: "0" }, "theirs", 2032],
   ];
   for (const [env, file, since = 0] of cases) {
     if (version < since) continue;
@@ -664,6 +686,14 @@ const ORDINARY = {
     writeFileSync(join(dir, "f"), "changed\n");
     return dir;
   },
+  "a partial clone as older versions of Git set it up, since Git 2.45"() {
+    if (version < 2045) return undefined;
+    const dir = repository();
+    git(dir, "config", "core.repositoryFormatVersion", "1");
+    git(dir, "config", "extensions.partialClone", "origin");
+    writeFileSync(join(dir, "f"), "changed\n");
+    return dir;
+  },
   "settings as git-crypt makes them"() {
     const dir = repository();
     for (const [key, value] of [
@@ -673,11 +703,14 @@ const ORDINARY = {
       ["diff.git-crypt.textconv", "cat"],
     ])
       git(dir, "config", key, value);
-    writeFileSync(join(dir, ".gitattributes"), "secret filter=git-crypt diff=git-crypt\n");
+    writeFileSync(join(dir, ".gitattributes"), "secret* filter=git-crypt diff=git-crypt\n");
     writeFileSync(join(dir, "secret"), "s\n");
+    writeFileSync(join(dir, "secret-same"), "s\n");
     git(dir, "add", ".");
     git(dir, "commit", "-qm", "b");
     writeFileSync(join(dir, "secret"), "changed\n");
+    // Git reads this one again, and fails if the filter is off but still required.
+    touched(join(dir, "secret-same"));
     return dir;
   },
   "settings as husky makes them"() {
@@ -720,7 +753,7 @@ for (const [name, make] of Object.entries(ORDINARY))
 test("the reads start no other program, also none that turning a setting off could name", async () => {
   const trace = join(root, "trace");
   const dir = NAMED["core.fsmonitor"]();
-  await asPerson(`[trace2]\n\teventTarget = ${trace}\n`, {}, async () => {
+  await asPerson(`[trace2]\n\teventTarget = ${JSON.stringify(trace)}\n`, {}, async () => {
     assert.equal((await readGitStatus(dir))?.unread, false);
   });
   const events = readFileSync(trace, "utf8")
@@ -894,6 +927,12 @@ test("a setting whose source Git does not name counts as the folder's, unless Gi
   } finally {
     process.env.PATH = path;
   }
+});
+
+test("the settings that this computer's Git ships leave the marks in", async () => {
+  await withEnv({ GIT_CONFIG_NOSYSTEM: "0", GIT_CONFIG_SYSTEM: "/dev/null" }, async () => {
+    assert.equal((await readGitStatus(repository()))?.unread, false);
+  });
 });
 
 test("a setting that pi-midnight does not know may stand in the person's own config", async () => {

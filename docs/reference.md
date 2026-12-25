@@ -60,14 +60,16 @@ The branch appears with `[no marks]` in place of the marks when pi-midnight cann
 
 pi-midnight looks for Git only in the absolute entries of `PATH`, and hands only those on to Git. A relative or an empty entry names the folder you open, which must not choose the program. When no absolute entry holds Git, the status line leaves the branch out.
 
-Git starts in `/`, goes to the folder from there, and gets only these variables:
+Git starts in `/` and goes to the folder from there. Of your environment it gets only these variables:
 
 - `PATH`, `LD_LIBRARY_PATH` and `DYLD_LIBRARY_PATH`, with their absolute entries.
 - `HOME`, `XDG_CONFIG_HOME`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and Apple's `DEVELOPER_DIR`, when they hold an absolute path.
 - `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CEILING_DIRECTORIES`, `GIT_DISCOVERY_ACROSS_FILESYSTEM` and `SUDO_UID`.
 - `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_COUNT`, and the numbered `GIT_CONFIG_KEY_` and `GIT_CONFIG_VALUE_` variables.
 
-A relative path would lead into the folder you open. The marks ignore every other variable, such as `GIT_INDEX_FILE`, and the settings you give with `git -c` when you start Pi through Git. If your Git needs another variable to run, the status line leaves the branch out.
+In the first two groups, a relative path would lead into the folder you open. The marks ignore every other variable, such as `GIT_INDEX_FILE`, and the settings you give with `git -c` when you start Pi through Git. If your Git needs another variable to run, the status line leaves the branch out.
+
+pi-midnight cannot protect Pi itself. On Linux, a relative or an empty entry in `LD_LIBRARY_PATH` lets Node load a library from the folder you start Pi in, before any package loads. A line such as `export LD_LIBRARY_PATH=/x:$LD_LIBRARY_PATH` leaves an empty entry when the variable was not set before.
 
 All of this is a fixed promise of pi-midnight, so no setting turns it off. `test/unit/git-status.test.mjs` proves it.
 
