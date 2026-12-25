@@ -408,7 +408,7 @@ test("a branch change while a git read is running is read again afterward, not l
   // A stand-in git. It answers for its version and its settings at once. For the status it reads the branch name, marks that it read it, and answers only once released.
   writeFileSync(
     join(bin, "git"),
-    `#!/bin/sh\ncase "$1" in\n  --version) echo 'git version 2.54.0' ;;\n  config) ;;\n  status)\n    branch=$(cat "${dir}/branch")\n    touch "${dir}/read-$branch"\n    while [ ! -f "${dir}/release" ]; do sleep 0.02; done\n    printf '# branch.head %s\\n' "$branch" ;;\nesac\nexit 0\n`,
+    `#!/bin/sh\n[ "$1" = -C ] && shift 2\ncase "$1" in\n  --version) echo 'git version 2.54.0' ;;\n  config) ;;\n  status)\n    branch=$(cat "${dir}/branch")\n    touch "${dir}/read-$branch"\n    while [ ! -f "${dir}/release" ]; do sleep 0.02; done\n    printf '# branch.head %s\\n' "$branch" ;;\nesac\nexit 0\n`,
     { mode: 0o755 },
   );
   writeFileSync(join(dir, "branch"), "main");
