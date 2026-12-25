@@ -716,6 +716,82 @@ test("a partial clone in the person's own config starts no program of the folder
   }
 });
 
+/** Text and bytes as one, for a name that is not valid UTF-8. @param {(string | Buffer)[]} parts */
+const bytes = (...parts) => Buffer.concat(parts.map((part) => Buffer.from(part)));
+
+test("a hook that the folder's config gives leaves the marks out, whatever its name", async (t) => {
+  if (version < 2054) return t.skip("Git reads hooks from its config since 2.54");
+  for (const [name, section] of /** @type {[string, Buffer][]} */ ([
+    ["a name", bytes('[hook "x"]')],
+    ["no name", bytes("[hook]")],
+    ["an empty name", bytes('[hook ""]')],
+    ["a name that is not valid UTF-8", bytes('[hook "', Buffer.from([0xff]), '"]')],
+  ])) {
+    const make = () => {
+      const dir = repository();
+      appendFileSync(
+        join(dir, ".git/config"),
+        bytes(section, `\n\tevent = post-index-change\n\tcommand = ${program}\n`),
+      );
+      touched(join(dir, "f"));
+      return dir;
+    };
+    rmSync(ran, { force: true });
+    spawnSync("git", ["status"], { cwd: make(), stdio: "ignore" });
+    assert.ok(existsSync(ran), `plain Git starts the hook with ${name}`);
+    const dir = make();
+    rmSync(ran, { force: true });
+    assert.equal((await readGitStatus(dir))?.unread, true, name);
+    assert.equal(existsSync(ran), false, `the status line started the hook with ${name}`);
+  }
+});
+
+test("a name that is not valid UTF-8 hides no filter and no partial clone", async () => {
+  const name = Buffer.from([0xff]);
+  const filter = repository();
+  appendFileSync(join(filter, ".git/config"), bytes('[filter "', name, '"]\n\tclean = cat\n'));
+  assert.equal((await readGitStatus(filter))?.unread, true, "filter");
+  const bin = join(root, "git-lazy-bytes");
+  mkdirSync(bin);
+  const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const helper = join(bin, "helper");
+  writeFileSync(helper, `#!/bin/sh\necho x >> "${ran}"\nexit 1\n`);
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/sh\n[ "$1" = --version ] && { echo "git version 2.44.0"; exit 0; }\nunset GIT_NO_LAZY_FETCH\nexec "${real}" "$@"\n`,
+  );
+  for (const file of ["helper", "git"]) chmodSync(join(bin, file), 0o755);
+  const lacking = () => {
+    const dir = repository();
+    const tree = git(dir, "rev-parse", "HEAD^{tree}");
+    rmSync(join(dir, ".git/objects", tree.slice(0, 2), tree.slice(2)));
+    git(dir, "config", "alias.remote-none", `!${helper}`);
+    appendFileSync(join(dir, ".git/config"), bytes('[remote "', name, '"]\n\turl = none::x\n\tpromisor = true\n'));
+    return dir;
+  };
+  const path = process.env.PATH;
+  try {
+    for (const PATH of [`${bin}:${path}`, path]) {
+      process.env.PATH = PATH;
+      const [plain, dir] = [lacking(), lacking()];
+      rmSync(ran, { force: true });
+      if (PATH !== path) {
+        spawnSync("git", ["status"], {
+          cwd: plain,
+          stdio: "ignore",
+          env: { ...process.env, GIT_ALLOW_PROTOCOL: "none" },
+        });
+        assert.ok(existsSync(ran), "plain Git before 2.45 starts the program of that remote");
+        rmSync(ran, { force: true });
+      }
+      assert.equal((await readGitStatus(dir))?.unread, true, "remote");
+      assert.equal(existsSync(ran), false, "the status line starts nothing");
+    }
+  } finally {
+    process.env.PATH = path;
+  }
+});
+
 test("a clone that lacks an object shows its branch, and says that the changes were not read", async () => {
   assert.deepEqual(await readGitStatus(NAMED["core.sshCommand for a missing object"]()), {
     ...parsePorcelain("# branch.head main\n"),
