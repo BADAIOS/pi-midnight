@@ -100,6 +100,8 @@ test("exact marks show only while a saved /trust decision covers the folder", as
     await shows(" [!]", "no trust in this session");
     assert.ok(!existsSync(ran), "in a session without trust, a program of the folder ran");
     trustedInThisSession = true;
+    // Each step without trust follows one with it, so that the marks have to change before the test goes on.
+    await shows("", "trusted again in this session");
 
     store.set(dir, false);
     await shows(" [!]", "trust taken back");

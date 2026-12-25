@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [Unreleased]
 
 - **Security:** someone who could write to the opened folder while pi-midnight read it, for example on a shared or synced folder, could still start a program there. pi-midnight now compares the files in an empty repository of its own, which never knows a program that the folder names. Versions 1.0.0 to 1.1.2 are affected.
 - In a folder you trust with Pi's `/trust`, the change marks are now exactly what `git status` reports, also with Git LFS and for changes inside a submodule. The [reference](docs/reference.md#exact-marks-in-a-folder-you-trust) says what your decision has to cover.

@@ -57,6 +57,15 @@ after(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+const realGit = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+/** Shows that the program a folder names would start: plain Git starts it. @param {string} dir @param {string} [what] */
+function live(dir, what = "") {
+  rmSync(ran, { force: true });
+  // Without the lock, this leaves the index alone, so the next reading has to look at the file again.
+  spawnSync(realGit, ["--no-optional-locks", "status"], { cwd: dir, stdio: "ignore" });
+  assert.ok(existsSync(ran), `plain Git starts the program, so this case tests something ${what}`);
+  rmSync(ran, { force: true });
+}
 /** For a stand-in for Git: goes to the folder that `-C` names, as Git does. */
 const GO = '[ "$1" = -C ] && { cd "$2" || exit 1; shift 2; }\n';
 /** @param {string} dir @param {string[]} args */
@@ -316,25 +325,28 @@ test("a filter added in the moment before Git compares the files does not run", 
 test("no program of the folder runs when PATH names the folder itself", async () => {
   // A relative or an empty entry on PATH means the folder that Git runs in.
   const dir = repository();
-  writeFileSync(join(dir, "f"), "changed\n");
+  // As long as the committed text, so that Git has to read the file, through the filter below.
+  writeFileSync(join(dir, "f"), "y\n");
+  touched(join(dir, "f"));
   const plain = await readGitStatus(dir);
   assert.equal(plain?.modified, 1);
   mkdirSync(join(dir, "node_modules/.bin"), { recursive: true });
-  for (const name of ["git", "tidy"])
+  // A name that no computer has, so that only the folder can answer for it.
+  for (const name of ["git", "only-in-this-folder"])
     for (const folder of [dir, join(dir, "node_modules/.bin")]) {
       writeFileSync(join(folder, name), `#!/bin/sh\necho ${name} >> "${ran}"\ncat\n`);
       chmodSync(join(folder, name), 0o755);
     }
-  writeFileSync(join(dir, ".git/info/exclude"), "git\ntidy\nnode_modules\n");
+  writeFileSync(join(dir, ".git/info/exclude"), "git\nonly-in-this-folder\nnode_modules\n");
   // A filter of the person, by its bare name, as Git LFS installs it. It is off, so nothing looks for it.
   writeFileSync(join(dir, ".git/info/attributes"), "* filter=mine\n");
   const config = readFileSync(globalConfig, "utf8");
-  appendFileSync(globalConfig, `[filter "mine"]\n\tclean = tidy\n`);
+  appendFileSync(globalConfig, `[filter "mine"]\n\tclean = only-in-this-folder\n`);
   const path = process.env.PATH;
   try {
     for (const entry of [`./node_modules/.bin:${path}`, `:${path}`, `${path}:`, `.:${path}`]) {
-      rmSync(ran, { force: true });
       process.env.PATH = entry;
+      live(dir, entry);
       const shown = await readGitStatus(dir);
       assert.equal(existsSync(ran) ? readFileSync(ran, "utf8") : "", "", entry);
       assert.deepEqual([shown?.branch, shown?.unread], ["main", false], entry);
@@ -487,20 +499,26 @@ test("a file that only another program touched shows no change where the folder 
 
 test("an unusual filter name takes no marks away, and its program does not run", async () => {
   for (const name of ["plain-name", "", "two words", "a=b", "d\u00e9but", "a\x01b", "a\x7fb"]) {
+    const what = JSON.stringify(name);
     const filter = `[filter "${name}"]\n\tclean = ${program}\n`;
     const withChange = () => {
       const dir = repository();
       writeFileSync(join(dir, "f"), "y\n");
+      attributes(dir, name);
       return dir;
     };
-    rmSync(ran, { force: true });
     await asPerson(filter, {}, async () => {
-      assert.equal((await readGitStatus(withChange()))?.modified, 1, `yours: ${JSON.stringify(name)}`);
+      const dir = withChange();
+      // An attributes file cannot name a filter with a space in it, so Git never starts that one.
+      if (!name.includes(" ")) live(dir, what);
+      assert.equal((await readGitStatus(dir))?.modified, 1, `yours: ${what}`);
+      assert.ok(!existsSync(ran), `yours: ${what}`);
     });
     const dir = withChange();
     appendFileSync(join(dir, ".git/config"), filter);
-    assert.equal((await readGitStatus(dir))?.modified, 1, `the folder's: ${JSON.stringify(name)}`);
-    assert.ok(!existsSync(ran), JSON.stringify(name));
+    if (!name.includes(" ")) live(dir, what);
+    assert.equal((await readGitStatus(dir))?.modified, 1, `the folder's: ${what}`);
+    assert.ok(!existsSync(ran), `the folder's: ${what}`);
   }
 });
 
@@ -583,8 +601,8 @@ test("Git gets only the known variables, and starts outside the opened folder", 
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_CONFIG_GLOBAL: "/dev/null",
       GIT_WORK_TREE: realpathSync(dir),
-      GIT_INDEX_FILE: join(dir, ".git/index"),
-      GIT_OBJECT_DIRECTORY: join(dir, ".git/objects"),
+      GIT_INDEX_FILE: join(realpathSync(dir), ".git/index"),
+      GIT_OBJECT_DIRECTORY: join(realpathSync(dir), ".git/objects"),
       HOME: "/dev/null",
     };
     // The shell sets these itself, and macOS the last one.
@@ -953,6 +971,18 @@ const ORDINARY = {
     git(dir, "mv", "same", "moved");
     return dir;
   },
+  "a setting without a value, which means yes"() {
+    const dir = changed();
+    appendFileSync(join(dir, ".git/config"), "[status]\n\trenames\n[core]\n\tfilemode\n");
+    return dir;
+  },
+  "a link to a folder inside the repository"() {
+    const dir = changed();
+    mkdirSync(join(dir, "deep/er"), { recursive: true });
+    const link = join(root, `link${made}`);
+    symlinkSync(join(dir, "deep/er"), link);
+    return link;
+  },
   "a file made executable, which does not count"() {
     const dir = changed(["core.fileMode", "false"]);
     chmodSync(join(dir, "same"), 0o755);
@@ -1091,7 +1121,7 @@ test("a Git older than 2.31 says that the changes were not read, and starts noth
   chmodSync(join(bin, "git"), 0o755);
   const dir = NAMED["core.fsmonitor"]();
   writeFileSync(join(dir, "untracked"), "u\n");
-  rmSync(ran, { force: true });
+  live(dir);
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
   try {
@@ -1134,7 +1164,7 @@ test("a folder whose settings are more than a program can be given shows its mar
 test("a config of several megabytes takes no marks away", async () => {
   const dir = NAMED["a clean filter through .git/info/attributes"]();
   appendFileSync(join(dir, ".git/config"), `[user]\n${`\tname = ${"x".repeat(1000)}\n`.repeat(6000)}`);
-  rmSync(ran, { force: true });
+  live(dir);
   assert.deepEqual(await readGitStatus(dir), parsePorcelain("# branch.head main\n"));
   assert.ok(!existsSync(ran));
 });
@@ -1149,7 +1179,7 @@ test("what fails leaves the branch alone, and Git never compares in the folder i
   };
   // This folder names a program, which would start if plain Git took over.
   const dir = NAMED["core.fsmonitor"]();
-  rmSync(ran, { force: true });
+  live(dir);
   const alone = { ...parsePorcelain("# branch.head main\n"), unread: true };
   const path = process.env.PATH;
   try {
@@ -1406,7 +1436,7 @@ test("in a folder you trust, the marks are exactly what plain Git reports", asyn
 
 /** What the safe reading shows of a folder, and that no program of it ran. @param {string} dir @param {(folder: string) => boolean} trusts */
 async function staysSafe(dir, trusts) {
-  rmSync(ran, { force: true });
+  live(dir);
   const shown = await readGitStatus(dir, trusts);
   assert.deepEqual([shown?.modified, shown?.unread], [0, false]);
   assert.ok(!existsSync(ran), "a program of the folder ran");
@@ -1506,6 +1536,37 @@ test("Git fetches nothing in a folder you trust either", async () => {
   assert.ok(!existsSync(ran), "the program for a fetch ran");
   spawnSync("git", ["status"], { cwd: dir, stdio: "ignore" });
   assert.ok(existsSync(ran), "plain Git starts it");
+});
+
+test("a folder opened by a link shows its own repository, and never the one around the link", async () => {
+  // From the link, "../../.git" leads to the repository around it. From the folder itself, to its own.
+  const [around, own] = [needsTrust(), changed()];
+  mkdirSync(join(own, "deep/er"), { recursive: true });
+  mkdirSync(join(around, "a"));
+  const link = join(around, "a/link");
+  symlinkSync(join(own, "deep/er"), link);
+  live(around);
+  const expected = exact(own);
+  for (const [who, trusts] of /** @type {[string, (folder: string) => boolean][]} */ ([
+    ["neither trusted", trusting()],
+    ["only the one around the link trusted", trusting(around)],
+    ["only its own trusted", trusting(own)],
+    ["both trusted", trusting(around, own)],
+  ])) {
+    /** @type {string[]} */
+    const asked = [];
+    const shown = await readGitStatus(link, (folder) => {
+      asked.push(folder);
+      return trusts(folder);
+    });
+    assert.deepEqual(shown, expected, who);
+    assert.ok(!existsSync(ran), `${who}: a program of the repository around the link ran`);
+    assert.deepEqual(
+      asked.filter((folder) => !folder.startsWith(realpathSync(own))),
+      [],
+      `${who}: trust was asked for the wrong place`,
+    );
+  }
 });
 
 test("when plain Git fails in a folder you trust, the safe reading takes its place", async () => {

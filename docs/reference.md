@@ -17,7 +17,7 @@ See [Settings](settings.md) to change your setup. [For package authors](for-pack
 
 When the line is too narrow for both halves, the right half moves to a second row.
 
-pi-midnight reads git in the background, never while drawing. It runs `git --version`, `git config --list`, `git status` and `git rev-list`, and `git symbolic-ref` when it reads only the branch. Without git, the status line leaves the branch out.
+pi-midnight reads git in the background, never while drawing. It runs `git --version`, `git rev-parse`, `git symbolic-ref`, `git config` for single settings, and `git status`. Without git, the status line leaves the branch out.
 
 If another package draws its own context meter and says so, pi-midnight draws none while that meter is on the status line, and that meter keeps its own colors. [Context meter](for-package-authors.md#context-meter) has the event.
 
@@ -40,7 +40,7 @@ In `WORK  my-project | fix-login on * main [!?^]`, the branch is `main`. The mar
 | `^` | Commits ahead of the upstream branch |
 | `v` | Commits behind the upstream branch |
 
-A folder's own Git config can name programs that `git status` starts, and Pi reads the status as soon as it opens a folder. pi-midnight therefore does not run `git status` in the folder's own repository. It makes an empty repository in your temporary folder for each reading, compares the folder's files there, and deletes it.
+A folder's own Git config can name programs that `git status` starts, and Pi reads the status as soon as it opens a folder. pi-midnight therefore does not run `git status` in the folder's own repository. It makes an empty repository in your temporary folder for each reading, compares the folder's files there, and then deletes that repository.
 
 That repository knows none of the folder's filters, hooks or other programs, also not one that is added during the reading. It fetches nothing and checks no signatures. The filters in your own Git config, such as Git LFS, are off too, because the folder decides which files they read and what they start.
 
@@ -85,7 +85,7 @@ Git starts in `/` and goes to the folder from there. Of your environment it gets
 - `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CEILING_DIRECTORIES`, `GIT_DISCOVERY_ACROSS_FILESYSTEM` and `SUDO_UID`.
 - `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_COUNT`, and the numbered `GIT_CONFIG_KEY_` and `GIT_CONFIG_VALUE_` variables.
 
-In the first two groups, a relative path would lead into the folder you open. The marks ignore every other variable, such as `GIT_INDEX_FILE`, and the settings you give with `git -c` when you start Pi through Git. In its own repository, Git gets the first group and `DEVELOPER_DIR`, and values of pi-midnight's own for the others it needs. If your Git needs another variable to run, the status line leaves the branch out.
+In the first two groups, a relative path would lead into the folder you open. The marks ignore every other variable, such as `GIT_INDEX_FILE`, and the settings you give with `git -c` when you start Pi through Git. For the comparison in pi-midnight's temporary repository, Git gets only the first group and `DEVELOPER_DIR` from you. If your Git needs another variable to run, the status line leaves the branch out.
 
 pi-midnight cannot protect Pi itself. On Linux, a relative or an empty entry in `LD_LIBRARY_PATH` lets Node load a library from the folder you start Pi in, before any package loads. A line such as `export LD_LIBRARY_PATH=/x:$LD_LIBRARY_PATH` leaves an empty entry when the variable was not set before.
 
