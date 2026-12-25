@@ -51,6 +51,8 @@ after(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+/** For a stand-in for Git: goes to the folder that `-C` names, as Git does. */
+const GO = '[ "$1" = -C ] && { cd "$2" || exit 1; shift 2; }\n';
 /** @param {string} dir @param {string[]} args */
 const git = (dir, ...args) =>
   execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -381,14 +383,14 @@ async function withEnv(env, body) {
   }
 }
 
-test("Git gets no GIT_ variable from the environment but the known ones", async () => {
+test("Git gets only the known variables, and starts outside the opened folder", async () => {
   const bin = join(root, "git-environment");
   mkdirSync(bin);
   const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
   const log = join(bin, "log");
   writeFileSync(
     join(bin, "git"),
-    `#!/bin/sh\nenv | sed -n "s/^\\(GIT_[A-Z_0-9]*\\)=.*/$1 \\1/p" >> "${log}"\nexec "${real}" "$@"\n`,
+    `#!/bin/sh\nstart=$PWD\n${GO}{ echo "$1 folder=$start"; env | sed "s/^/$1 /"; } >> "${log}"\nexec "${real}" "$@"\n`,
   );
   chmodSync(join(bin, "git"), 0o755);
   const dir = repository();
@@ -403,38 +405,87 @@ test("Git gets no GIT_ variable from the environment but the known ones", async 
     GIT_CONFIG_COUNT: "1",
     GIT_CONFIG_KEY_0: "core.abbrev",
     GIT_CONFIG_VALUE_0: "12",
+    XDG_CONFIG_HOME: join(root, "no config here"),
+    SUDO_UID: "501",
+  };
+  const lists = {
+    PATH: `./node_modules/.bin:${bin}::${process.env.PATH}:.`,
+    LD_LIBRARY_PATH: "/no such/a;.:/no such/b:relative:",
+    DYLD_LIBRARY_PATH: ":/no such/c:.",
   };
   const others = {
     GIT_CONFIG: globalConfig,
     GIT_CONFIG_PARAMETERS: "'core.abbrev=13'",
-    GIT_COMMON_DIR: join(dir, ".git"),
     GIT_INDEX_FILE: join(dir, ".git/index"),
-    GIT_OBJECT_DIRECTORY: join(dir, ".git/objects"),
-    GIT_ATTR_SOURCE: "HEAD",
+    GIT_EXEC_PATH: "",
     GIT_TRACE: join(bin, "trace"),
     GIT_SSH_COMMAND: program,
-    GIT_EXTERNAL_DIFF: program,
-    GIT_INVENTED_LATER: "1",
+    GCONV_PATH: ".",
+    LD_PRELOAD: "",
+    DYLD_INSERT_LIBRARIES: "",
+    NODE_OPTIONS: "",
+    PAGER: program,
+    TMPDIR: ".",
+    INVENTED_LATER: "1",
   };
-  await withEnv({ ...known, ...others, PATH: `${bin}:${process.env.PATH}` }, async () => {
-    assert.equal((await readGitStatus(dir))?.unread, false);
-  });
-  /** @type {Record<string, string[]>} */
-  const given = {};
-  for (const line of readFileSync(log, "utf8").trim().split("\n")) {
-    const [command, name] = line.split(" ");
-    given[command] = [...(given[command] ?? []), name];
+  // A Mac's git needs a real folder here. Elsewhere nothing reads it.
+  const tools = spawnSync("xcode-select", ["-p"], { encoding: "utf8" }).stdout?.trim() || "/no such/tools";
+  for (const DEVELOPER_DIR of [tools, "relative"]) {
+    rmSync(log, { force: true });
+    await withEnv({ ...known, ...lists, ...others, DEVELOPER_DIR }, async () => {
+      assert.equal((await readGitStatus(dir))?.unread, false);
+    });
+    /** @type {Record<string, Record<string, string>>} */
+    const given = {};
+    for (const line of readFileSync(log, "utf8").trim().split("\n")) {
+      const [, command, name, value] = /^(\S+) ([A-Za-z_0-9]+)=(.*)$/.exec(line) ?? [];
+      given[command] = { ...given[command], [name]: value };
+    }
+    // The version is remembered for each PATH.
+    const calls = ["config", "rev-list", "status"];
+    assert.deepEqual(Object.keys(given).sort(), DEVELOPER_DIR === tools ? ["--version", ...calls] : calls);
+    const own = [
+      "GIT_CONFIG_KEY_1",
+      "GIT_CONFIG_VALUE_1",
+      "GIT_OPTIONAL_LOCKS",
+      "GIT_NO_LAZY_FETCH",
+      "GIT_ALLOW_PROTOCOL",
+    ];
+    // The shell sets these itself, and macOS the last one.
+    const shell = ["_", "OLDPWD", "PWD", "SHLVL", "__CF_USER_TEXT_ENCODING"];
+    for (const [command, got] of Object.entries(given)) {
+      assert.equal(got.folder, "/", command);
+      const names = Object.keys(got).filter((name) => name !== "folder" && !shell.includes(name));
+      const more = ["status", "rev-list"].includes(command) ? own : [];
+      // A Mac's own shell keeps DYLD_LIBRARY_PATH to itself.
+      const expected = [...Object.keys(known), "HOME", "PATH", "LD_LIBRARY_PATH", ...more];
+      if (DEVELOPER_DIR === tools) expected.push("DEVELOPER_DIR");
+      assert.deepEqual(names.filter((name) => name !== "DYLD_LIBRARY_PATH").sort(), expected.sort(), command);
+      assert.equal(got.PATH, `${bin}:${process.env.PATH}`, command);
+      assert.equal(got.LD_LIBRARY_PATH, "/no such/a:/no such/b", command);
+      assert.ok([undefined, "/no such/c"].includes(got.DYLD_LIBRARY_PATH), command);
+    }
   }
-  const names = Object.keys(known);
-  assert.deepEqual(given.config.sort(), [...names].sort());
-  const own = [
-    "GIT_CONFIG_KEY_1",
-    "GIT_CONFIG_VALUE_1",
-    "GIT_OPTIONAL_LOCKS",
-    "GIT_NO_LAZY_FETCH",
-    "GIT_ALLOW_PROTOCOL",
-  ];
-  for (const command of ["status", "rev-list"]) assert.deepEqual(given[command].sort(), [...names, ...own].sort());
+});
+
+test("Apple's git takes no helper from the opened folder through DEVELOPER_DIR", async (t) => {
+  const make = (/** @type {string} */ dir) => {
+    mkdirSync(join(dir, "usr/bin"), { recursive: true });
+    copyFileSync(program, join(dir, "usr/bin/xcrun"));
+    chmodSync(join(dir, "usr/bin/xcrun"), 0o755);
+    return dir;
+  };
+  // Made first, because with this variable the test's own Git fails too.
+  const [plainGit, read, plain] = [make(repository()), make(repository()), make(join(root, "no-repository"))];
+  await withEnv({ DEVELOPER_DIR: "." }, async () => {
+    rmSync(ran, { force: true });
+    spawnSync("git", ["status"], { cwd: plainGit, stdio: "ignore" });
+    if (!existsSync(ran)) return t.skip("this git is not the one that Apple ships");
+    rmSync(ran, { force: true });
+    assert.equal((await readGitStatus(read))?.unread, false);
+    assert.equal(await readGitStatus(plain), undefined);
+    assert.ok(!existsSync(ran), "the status line does not start it");
+  });
 });
 
 // For each variable that Git still gets: `git config --list` must show what `git status` then uses.
@@ -700,7 +751,7 @@ test("a Git older than 2.31 says that the changes were not read, and starts noth
   const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
   writeFileSync(
     join(bin, "git"),
-    `#!/bin/sh\n[ "$1" = --version ] && { echo "git version 2.30.9"; exit 0; }\nexec "${real}" "$@"\n`,
+    `#!/bin/sh\n${GO}[ "$1" = --version ] && { echo "git version 2.30.9"; exit 0; }\nexec "${real}" "$@"\n`,
   );
   chmodSync(join(bin, "git"), 0o755);
   const dir = NAMED["core.fsmonitor"]();
@@ -722,7 +773,7 @@ test("a folder cannot pretend that Git reads settings from the environment", asy
   const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
   writeFileSync(
     join(bin, "git"),
-    `#!/bin/sh\nunset GIT_CONFIG_COUNT\n[ "$1" = --version ] && { echo "git version 2.26.2"; exit 0; }\nexec "${real}" "$@"\n`,
+    `#!/bin/sh\n${GO}unset GIT_CONFIG_COUNT\n[ "$1" = --version ] && { echo "git version 2.26.2"; exit 0; }\nexec "${real}" "$@"\n`,
   );
   chmodSync(join(bin, "git"), 0o755);
   const dir = NAMED["core.fsmonitor"]();
@@ -794,7 +845,7 @@ test("each call that fails leaves the branch, and no Git part when the branch ca
   mkdirSync(bin);
   const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
   const fails = (/** @type {string} */ when) => {
-    writeFileSync(join(bin, "git"), `#!/bin/sh\ncase "$1" in ${when}) exit 1 ;; esac\nexec "${real}" "$@"\n`);
+    writeFileSync(join(bin, "git"), `#!/bin/sh\n${GO}case "$1" in ${when}) exit 1 ;; esac\nexec "${real}" "$@"\n`);
     chmodSync(join(bin, "git"), 0o755);
   };
   const dir = repository();
@@ -835,7 +886,7 @@ test("a setting whose source Git does not name counts as the folder's, unless Gi
     ])) {
       const extra = `printf 'unknown\\000example.shipped\\nx\\000'`;
       const when = everywhere ? extra : `[ "$PWD" = / ] || ${extra}`;
-      writeFileSync(join(bin, "git"), `#!/bin/sh\nif [ "$1" = config ]; then ${when}; fi\nexec "${real}" "$@"\n`);
+      writeFileSync(join(bin, "git"), `#!/bin/sh\n${GO}if [ "$1" = config ]; then ${when}; fi\nexec "${real}" "$@"\n`);
       chmodSync(join(bin, "git"), 0o755);
       process.env.PATH = `${bin}:${path}:/shipped-${everywhere}`; // The answer is remembered for each PATH.
       assert.equal((await readGitStatus(dir))?.unread, unread);
@@ -873,7 +924,7 @@ test("a partial clone leaves the marks out before Git 2.45, which can still star
   const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
   writeFileSync(
     join(bin, "git"),
-    `#!/bin/sh\n[ "$1" = --version ] && { echo "git version 2.44.0"; exit 0; }\nexec "${real}" "$@"\n`,
+    `#!/bin/sh\n${GO}[ "$1" = --version ] && { echo "git version 2.44.0"; exit 0; }\nexec "${real}" "$@"\n`,
   );
   chmodSync(join(bin, "git"), 0o755);
   const path = process.env.PATH;
@@ -898,7 +949,7 @@ test("a partial clone in the person's own config leaves the marks out before Git
   const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
   writeFileSync(
     join(bin, "git"),
-    `#!/bin/sh\n[ "$1" = --version ] && { echo "git version 2.44.0"; exit 0; }\nunset GIT_NO_LAZY_FETCH\nexec "${real}" "$@"\n`,
+    `#!/bin/sh\n${GO}[ "$1" = --version ] && { echo "git version 2.44.0"; exit 0; }\nunset GIT_NO_LAZY_FETCH\nexec "${real}" "$@"\n`,
   );
   chmodSync(join(bin, "git"), 0o755);
   // It ends at once, because Git waits for the answer of a protocol's program.
@@ -986,7 +1037,7 @@ test("a name that is not valid UTF-8 hides no filter and no partial clone", asyn
   writeFileSync(helper, `#!/bin/sh\necho x >> "${ran}"\nexit 1\n`);
   writeFileSync(
     join(bin, "git"),
-    `#!/bin/sh\n[ "$1" = --version ] && { echo "git version 2.44.0"; exit 0; }\nunset GIT_NO_LAZY_FETCH\nexec "${real}" "$@"\n`,
+    `#!/bin/sh\n${GO}[ "$1" = --version ] && { echo "git version 2.44.0"; exit 0; }\nunset GIT_NO_LAZY_FETCH\nexec "${real}" "$@"\n`,
   );
   for (const file of ["helper", "git"]) chmodSync(join(bin, file), 0o755);
   const lacking = () => {

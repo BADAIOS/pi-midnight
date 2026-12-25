@@ -56,17 +56,18 @@ The branch appears with `[no marks]` in place of the marks when pi-midnight cann
 - Git is older than 2.45, and the folder's config or your own sets up a partial clone.
 - Git cannot read the changes this way, or takes longer than 3 seconds.
 
-`git config --list --show-scope --includes` lists every setting. Those marked `local` or `worktree` are the folder's. Those marked `system`, `global` or `command` are yours, and only the names of your filters count. On macOS, `unknown` marks the settings that come with Apple's Git.
+`git config --list --show-scope --includes` lists every setting. Those marked `system`, `global` or `command` are yours. Of these, only the names of your filters and a partial clone can leave the marks out. On macOS, `unknown` marks the settings that come with Apple's Git. All others are the folder's.
 
 pi-midnight looks for Git only in the absolute entries of `PATH`, and hands only those on to Git. A relative or an empty entry names the folder you open, which must not choose the program. When no absolute entry holds Git, the status line leaves the branch out.
 
-Of the variables whose names start with `GIT_`, pi-midnight hands on only these to Git:
+Git starts in `/`, goes to the folder from there, and gets only these variables:
 
-- `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CEILING_DIRECTORIES` and `GIT_DISCOVERY_ACROSS_FILESYSTEM`.
+- `PATH`, `LD_LIBRARY_PATH` and `DYLD_LIBRARY_PATH`, with their absolute entries.
+- `HOME`, `XDG_CONFIG_HOME`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and Apple's `DEVELOPER_DIR`, when they hold an absolute path.
+- `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CEILING_DIRECTORIES`, `GIT_DISCOVERY_ACROSS_FILESYSTEM` and `SUDO_UID`.
 - `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_COUNT`, and the numbered `GIT_CONFIG_KEY_` and `GIT_CONFIG_VALUE_` variables.
-- `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM`, when they hold an absolute path.
 
-The marks therefore ignore every other one, such as `GIT_INDEX_FILE`, and the settings you give with `git -c` when you start Pi through Git. `HOME` and `XDG_CONFIG_HOME` also count only as absolute paths, because a relative path could make a file of the folder your own config.
+A relative path would lead into the folder you open. The marks ignore every other variable, such as `GIT_INDEX_FILE`, and the settings you give with `git -c` when you start Pi through Git. If your Git needs another variable to run, the status line leaves the branch out.
 
 All of this is a fixed promise of pi-midnight, so no setting turns it off. `test/unit/git-status.test.mjs` proves it.
 
