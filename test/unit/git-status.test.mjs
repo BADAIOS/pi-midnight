@@ -8,7 +8,6 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -18,11 +17,13 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import promises from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { after, before, test } from "node:test";
 import { parsePorcelain, readGitStatus } from "../../lib/git.mjs";
 import { exited } from "../helpers/processes.mjs";
-import { processTempDir } from "../helpers/temp-dir.mjs";
+import { processTempDir, tempDir } from "../helpers/temp-dir.mjs";
 
 const root = processTempDir("git-status-");
 const program = join(root, "program");
@@ -1750,32 +1751,40 @@ test("your temporary folder is used also when its path leads through the same li
   assert.equal(dirname(place), realpathSync(temporary));
 });
 
-test("a reading ends when a link to your temporary folder becomes a circle meanwhile", async () => {
-  const dir = changed();
-  // So many steps that the walk is still under way when the last link changes.
-  const steps = "./".repeat(480);
-  const link = (/** @type {number} */ n) => `${dir}-link${n}`;
-  for (let n = 0; n < 25; n++) symlinkSync(`${steps}${basename(link(n + 1))}`, link(n));
+test("a reading ends when a link to your temporary folder becomes a circle meanwhile", async (t) => {
+  // The real path, because the walk asks for each link by that.
+  const dir = realpathSync(changed());
   mkdirSync(`${dir}-beside`);
-  symlinkSync(temporaryIn(`${dir}-beside`), link(25));
-  symlinkSync(basename(link(25)), `${dir}-circle`);
-  const change = setTimeout(() => renameSync(`${dir}-circle`, link(25)), 150);
-  /** @type {NodeJS.Timeout | undefined} */
-  let late;
+  const [first, second, circle] = [`${dir}-first`, `${dir}-second`, `${dir}-circle`];
+  symlinkSync(second, first);
+  symlinkSync(temporaryIn(`${dir}-beside`), second);
+  symlinkSync(second, circle);
+  const { readlink } = promises;
+  const seen = { changed: false, followed: false };
+  // The second link becomes a circle at the moment when the first one is followed.
+  t.mock.method(promises, "readlink", async (/** @type {string} */ path) => {
+    if (path === first && !seen.changed) {
+      renameSync(circle, second);
+      seen.changed = true;
+    } else if (path === second && seen.changed) {
+      seen.followed = true;
+      // Otherwise the walk would never end.
+      rmSync(second, { force: true });
+    }
+    return readlink(path);
+  });
+  syncBuiltinESMExports();
   try {
-    const reading = withEnv({ TMPDIR: link(0) }, () => readGitStatus(dir));
-    const ended = await Promise.race([
-      reading.then(() => "ended"),
-      new Promise((done) => {
-        late = setTimeout(done, 10_000, "still walking");
-      }),
-    ]);
-    assert.equal(ended, "ended");
+    const { place } = await placeOfOwn(dir, { TMPDIR: first });
+    assert.deepEqual(
+      seen,
+      { changed: true, followed: false },
+      "the system tells about the circle before it is followed",
+    );
+    assert.equal(dirname(place), realpathSync("/tmp"));
   } finally {
-    clearTimeout(change);
-    clearTimeout(late);
-    // An endless walk ends here, because the link is missing.
-    rmSync(link(25), { force: true });
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
   }
 });
 
@@ -1792,25 +1801,21 @@ test("our own repository is made in /tmp when your temporary folder is missing o
 
 test("when /tmp lies in the opened repository too, your temporary folder is used and does not count as a change", async () => {
   const top = realpathSync("/tmp");
-  const temporary = mkdtempSync(join(top, "pi-midnight-test-"));
-  try {
-    const dir = repository();
-    // Only the temporary folder can count as a change, whatever else lies in /tmp.
-    writeFileSync(join(dir, ".git/info/exclude"), `/*\n!/${basename(temporary)}\n`);
-    git(dir, "rm", "-rq", "--cached", ".");
-    git(dir, "commit", "-qm", "empty");
-    const { place, status } = await placeOfOwn(top, {
-      GIT_DIR: join(dir, ".git"),
-      GIT_WORK_TREE: top,
-      TMPDIR: temporary,
-    });
-    assert.equal(dirname(place), temporary);
-    assert.deepEqual([status?.unread, status?.untracked], [false, 0]);
-    const none = { GIT_DIR: join(dir, ".git"), GIT_WORK_TREE: top, TMPDIR: join(temporary, "missing") };
-    assert.equal(dirname((await placeOfOwn(top, none)).place), top, "there is only /tmp");
-  } finally {
-    rmSync(temporary, { recursive: true, force: true });
-  }
+  const temporary = tempDir("pi-midnight-test-", top);
+  const dir = repository();
+  // Only the temporary folder can count as a change, whatever else lies in /tmp.
+  writeFileSync(join(dir, ".git/info/exclude"), `/*\n!/${basename(temporary)}\n`);
+  git(dir, "rm", "-rq", "--cached", ".");
+  git(dir, "commit", "-qm", "empty");
+  const { place, status } = await placeOfOwn(top, {
+    GIT_DIR: join(dir, ".git"),
+    GIT_WORK_TREE: top,
+    TMPDIR: temporary,
+  });
+  assert.equal(dirname(place), temporary);
+  assert.deepEqual([status?.unread, status?.untracked], [false, 0]);
+  const none = { GIT_DIR: join(dir, ".git"), GIT_WORK_TREE: top, TMPDIR: join(temporary, "missing") };
+  assert.equal(dirname((await placeOfOwn(top, none)).place), top, "there is only /tmp");
 });
 
 test("a Pi that ends during a reading leaves no Git and no folder behind", async () => {
