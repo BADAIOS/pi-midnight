@@ -42,9 +42,9 @@ In `WORK  my-project | fix-login on * main [!?^]`, the branch is `main`. The mar
 
 A folder's own Git config can name programs that `git status` starts, and Pi reads the status as soon as it opens a folder. pi-midnight therefore does not run `git status` in the folder's own repository. It makes an empty repository in your temporary folder for each reading, compares the folder's files there, and then deletes that repository.
 
-Nobody else may write to that repository, so pi-midnight uses `/tmp` when your temporary folder lies inside the folder you open or its repository. When `/tmp` lies inside too, for example because you open `/` as a repository, your temporary folder is used after all. Someone who can write there during the reading can then still start a program.
+Nobody else may write to that repository, so pi-midnight uses `/tmp` when your temporary folder lies inside the folder you open or its repository, or when a link in there leads to it. It also uses `/tmp` when your temporary folder does not exist. When `/tmp` lies inside too, for example because you open `/` as a repository, your temporary folder is used after all. Someone who can write there during the reading can then still start a program.
 
-When Pi exits during a reading, pi-midnight ends the Git processes it started and deletes the repository. If Pi is killed with `SIGKILL` or crashes, a folder named `pi-midnight-git-` and six characters can stay in your temporary folder. You can delete it.
+When Pi exits during a reading, pi-midnight ends the Git processes it started and deletes the repository. If Pi is killed with `SIGKILL` or crashes, a folder named `pi-midnight-git-` and six characters can stay in your temporary folder or in `/tmp`. You can delete it.
 
 That repository knows none of the folder's filters, hooks or other programs, also not one that is added during the reading. It fetches nothing and checks no signatures. The filters in your own Git config, such as Git LFS, are off too, because the folder decides which files they read and what they start.
 
@@ -76,7 +76,7 @@ The branch appears with `[no marks]` in place of the marks in these cases:
 - Git is older than 2.31.
 - The repository is bare, or its path holds a line end.
 - A partial clone lacks an object that the comparison needs.
-- pi-midnight cannot make its repository in the temporary folder.
+- pi-midnight cannot make its repository, for example because you may not write to your temporary folder.
 - Git lists more than 4 MB of changes, as with tens of thousands of untracked files.
 - Git cannot read the changes for another reason, or takes longer than 3 seconds.
 

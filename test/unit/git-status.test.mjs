@@ -18,7 +18,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { after, before, test } from "node:test";
 import { parsePorcelain, readGitStatus } from "../../lib/git.mjs";
 import { exited } from "../helpers/processes.mjs";
@@ -624,7 +624,7 @@ test("Git gets only the known variables, and starts outside the opened folder", 
       if (compares) {
         assert.deepEqual(Object.fromEntries(Object.keys(own).map((name) => [name, got[name]])), own);
         // TMPDIR is relative here, and would lead into the folder where Pi runs.
-        assert.match(got.GIT_DIR, /^\/tmp\/pi-midnight-git-/);
+        assert.equal(dirname(got.GIT_DIR), realpathSync("/tmp"));
         assert.ok(!existsSync(got.GIT_DIR), "the repository of our own is gone");
       }
       assert.equal(got.PATH, `${bin}:${(process.env.PATH ?? "").split(":").filter(isAbsolute).join(":")}`, command);
@@ -1218,7 +1218,8 @@ test("what fails leaves the branch alone, and Git never compares in the folder i
     process.env.PATH = join(root, "no such folder");
     assert.equal(await readGitStatus(dir), undefined, "no git at all");
     process.env.PATH = path;
-    await withEnv({ TMPDIR: join(root, "no such folder") }, async () => {
+    // A file, so nothing can be made in it.
+    await withEnv({ TMPDIR: program }, async () => {
       assert.deepEqual(await readGitStatus(dir), alone, "no temporary folder can be made");
     });
     assert.ok(!existsSync(ran), "a program of the folder started");
@@ -1606,9 +1607,9 @@ test("when plain Git fails in a folder you trust, the safe reading takes its pla
   await withEnv({ PATH: `${bin}:${process.env.PATH}` }, () => staysSafe(dir, trusting(dir)));
 });
 
-test("the repository of our own is no change of the folder, and nothing of it stays", async () => {
+test("nothing of our own repository stays after a reading", async () => {
   const dir = changed();
-  const temporary = join(dir, "temporary");
+  const temporary = `${dir}-temporary`;
   mkdirSync(temporary);
   const listeners = process.listenerCount("exit");
   await withEnv({ TMPDIR: temporary }, async () => {
@@ -1643,7 +1644,8 @@ const temporaryIn = (dir) => {
 };
 
 // Whoever writes to these folders could otherwise change our repository before Git reads it.
-for (const [what, make] of /** @type {[string, () => { opened: string, holds: string }][]} */ ([
+/** @type {[string, () => { opened: string, holds: string }][]} */
+const HOLDERS = [
   [
     "the repository's top folder",
     () => {
@@ -1681,7 +1683,8 @@ for (const [what, make] of /** @type {[string, () => { opened: string, holds: st
       return { opened, holds: opened };
     },
   ],
-]))
+];
+for (const [what, make] of HOLDERS)
   test(`our own repository is not made in ${what}`, async () => {
     const { opened, holds } = make();
     const temporary = temporaryIn(holds);
@@ -1694,11 +1697,48 @@ for (const [what, make] of /** @type {[string, () => { opened: string, holds: st
     assert.equal(dirname((await placeOfOwn(opened, { TMPDIR: link })).place), realpathSync("/tmp"));
   });
 
+for (const [what, make] of HOLDERS)
+  test(`our own repository is not made where a link in ${what} leads`, async () => {
+    const { opened, holds } = make();
+    // Whoever writes to the folder chooses where this link ends.
+    const [elsewhere, out, through] = [join(root, `else${made}`), join(holds, "out"), join(root, `through${made}`)];
+    mkdirSync(elsewhere);
+    symlinkSync(elsewhere, out);
+    symlinkSync(relative(root, out), through);
+    // Here the link is in the middle of the path.
+    const middle = join(out, "deeper");
+    mkdirSync(middle);
+    // macOS finds the folder under another spelling too.
+    const spelled = join(dirname(holds), basename(holds).toUpperCase(), "out");
+    /** @type {Record<string, string>} */
+    const places = {};
+    for (const [name, temporary] of Object.entries({ "the link": out, "a link to the link": through, middle, spelled }))
+      if (existsSync(temporary)) places[name] = dirname((await placeOfOwn(opened, { TMPDIR: temporary })).place);
+    assert.deepEqual([...new Set(Object.values(places))], [realpathSync("/tmp")], JSON.stringify(places));
+  });
+
 test("our own repository is made in your temporary folder beside the opened one, also when its name begins alike", async () => {
   const dir = changed();
   mkdirSync(`${dir}-beside`);
   const temporary = temporaryIn(`${dir}-beside`);
   assert.equal(dirname((await placeOfOwn(dir, { TMPDIR: temporary })).place), realpathSync(temporary));
+  // A link of your own leads there too, when it does not lead through the opened folder.
+  for (const [name, target] of Object.entries({ absolute: temporary, relative: relative(root, temporary) })) {
+    const link = `${dir}-${name}`;
+    symlinkSync(target, link);
+    assert.equal(dirname((await placeOfOwn(dir, { TMPDIR: link })).place), realpathSync(temporary), name);
+  }
+});
+
+test("our own repository is made in /tmp when your temporary folder is missing or its links lead in a circle", async () => {
+  const dir = changed();
+  const [one, two] = [`${dir}-one`, `${dir}-two`];
+  symlinkSync(two, one);
+  symlinkSync(one, two);
+  for (const temporary of [`${dir}-missing`, one]) {
+    const { place, status } = await placeOfOwn(dir, { TMPDIR: temporary });
+    assert.deepEqual([dirname(place), status?.unread], [realpathSync("/tmp"), false], temporary);
+  }
 });
 
 test("when /tmp lies in the opened repository too, your temporary folder is used and does not count as a change", async () => {
@@ -1717,6 +1757,8 @@ test("when /tmp lies in the opened repository too, your temporary folder is used
     });
     assert.equal(dirname(place), temporary);
     assert.deepEqual([status?.unread, status?.untracked], [false, 0]);
+    const none = { GIT_DIR: join(dir, ".git"), GIT_WORK_TREE: top, TMPDIR: join(temporary, "missing") };
+    assert.equal(dirname((await placeOfOwn(top, none)).place), top, "there is only /tmp");
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
@@ -1777,7 +1819,7 @@ test("a Git that takes longer than 3 seconds is ended, and the safe reading or t
     mkdirSync(bin);
     writeFileSync(
       join(bin, "git"),
-      `#!/bin/sh\n${GO}case "$*" in ${which}) sleep 20 ;; esac\nexec "${realGit}" "$@"\n`,
+      `#!/bin/sh\n${GO}case "$*" in ${which}) sleep 20 & trap "kill $!; exit 143" TERM; wait $! ;; esac\nexec "${realGit}" "$@"\n`,
     );
     chmodSync(join(bin, "git"), 0o755);
     return { PATH: `${bin}:${process.env.PATH}` };
