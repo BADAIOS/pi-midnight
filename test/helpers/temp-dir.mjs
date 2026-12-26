@@ -23,23 +23,23 @@ export function removeTempDirs() {
 process.once("exit", removeTempDirs);
 
 /**
- * A new, empty folder under the system's temporary folder for use inside a test, removed when that test ends.
- * Use processTempDir at a test file's top level or outside tests.
- * @param {string} [prefix]
+ * A new, empty folder under the system's temporary folder, or under another one, for use inside a test. It is removed
+ * when that test ends. Use processTempDir at a test file's top level or outside tests.
+ * @param {string} [prefix] @param {string} [parent]
  */
-export function tempDir(prefix = "pi-midnight-") {
-  const dir = processTempDir(prefix);
+export function tempDir(prefix = "pi-midnight-", parent = tmpdir()) {
+  const dir = processTempDir(prefix, parent);
   // node:test attaches the hook to the test running now, or to the file when no test is running.
   after(() => remove(dir));
   return dir;
 }
 
 /**
- * A new, empty folder under the system's temporary folder, removed when the process exits.
- * @param {string} [prefix]
+ * A new, empty folder under the system's temporary folder, or under another one, removed when the process exits.
+ * @param {string} [prefix] @param {string} [parent]
  */
-export function processTempDir(prefix = "pi-midnight-") {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+export function processTempDir(prefix = "pi-midnight-", parent = tmpdir()) {
+  const dir = mkdtempSync(join(parent, prefix));
   made.add(dir);
   return dir;
 }
