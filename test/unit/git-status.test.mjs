@@ -1710,10 +1710,21 @@ for (const [what, make] of HOLDERS)
     mkdirSync(middle);
     // macOS finds the folder under another spelling too.
     const spelled = join(dirname(holds), basename(holds).toUpperCase(), "out");
+    // And every folder under a second path, which realpath leaves as it is.
+    const second = join("/System/Volumes/Data", realpathSync(holds), "out");
     /** @type {Record<string, string>} */
     const places = {};
-    for (const [name, temporary] of Object.entries({ "the link": out, "a link to the link": through, middle, spelled }))
+    for (const [name, temporary] of Object.entries({
+      "the link": out,
+      "a link to the link": through,
+      middle,
+      spelled,
+      second,
+    }))
       if (existsSync(temporary)) places[name] = dirname((await placeOfOwn(opened, { TMPDIR: temporary })).place);
+    const openedSecond = join("/System/Volumes/Data", realpathSync(opened));
+    if (existsSync(openedSecond))
+      places["opened by the second path"] = dirname((await placeOfOwn(openedSecond, { TMPDIR: out })).place);
     assert.deepEqual([...new Set(Object.values(places))], [realpathSync("/tmp")], JSON.stringify(places));
   });
 
@@ -1727,6 +1738,44 @@ test("our own repository is made in your temporary folder beside the opened one,
     const link = `${dir}-${name}`;
     symlinkSync(target, link);
     assert.equal(dirname((await placeOfOwn(dir, { TMPDIR: link })).place), realpathSync(temporary), name);
+  }
+});
+
+test("your temporary folder is used also when its path leads through the same link twice", async () => {
+  const dir = changed();
+  mkdirSync(`${dir}-beside`);
+  const temporary = temporaryIn(`${dir}-beside`);
+  symlinkSync("temporary", join(`${dir}-beside`, "again"));
+  const { place } = await placeOfOwn(dir, { TMPDIR: `${dir}-beside/again/../again` });
+  assert.equal(dirname(place), realpathSync(temporary));
+});
+
+test("a reading ends when a link to your temporary folder becomes a circle meanwhile", async () => {
+  const dir = changed();
+  // So many steps that the walk is still under way when the last link changes.
+  const steps = "./".repeat(480);
+  const link = (/** @type {number} */ n) => `${dir}-link${n}`;
+  for (let n = 0; n < 25; n++) symlinkSync(`${steps}${basename(link(n + 1))}`, link(n));
+  mkdirSync(`${dir}-beside`);
+  symlinkSync(temporaryIn(`${dir}-beside`), link(25));
+  symlinkSync(basename(link(25)), `${dir}-circle`);
+  const change = setTimeout(() => renameSync(`${dir}-circle`, link(25)), 150);
+  /** @type {NodeJS.Timeout | undefined} */
+  let late;
+  try {
+    const reading = withEnv({ TMPDIR: link(0) }, () => readGitStatus(dir));
+    const ended = await Promise.race([
+      reading.then(() => "ended"),
+      new Promise((done) => {
+        late = setTimeout(done, 10_000, "still walking");
+      }),
+    ]);
+    assert.equal(ended, "ended");
+  } finally {
+    clearTimeout(change);
+    clearTimeout(late);
+    // An endless walk ends here, because the link is missing.
+    rmSync(link(25), { force: true });
   }
 });
 

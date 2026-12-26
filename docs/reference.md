@@ -42,7 +42,9 @@ In `WORK  my-project | fix-login on * main [!?^]`, the branch is `main`. The mar
 
 A folder's own Git config can name programs that `git status` starts, and Pi reads the status as soon as it opens a folder. pi-midnight therefore does not run `git status` in the folder's own repository. It makes an empty repository in your temporary folder for each reading, compares the folder's files there, and then deletes that repository.
 
-Nobody else may write to that repository, so pi-midnight uses `/tmp` when your temporary folder lies inside the folder you open or its repository, or when a link in there leads to it. It also uses `/tmp` when your temporary folder does not exist. When `/tmp` lies inside too, for example because you open `/` as a repository, your temporary folder is used after all. Someone who can write there during the reading can then still start a program.
+Nobody else may write to that repository. So pi-midnight uses `/tmp` when your temporary folder lies inside one of these folders, or when a link in one of them leads to it: the folder you open, the top folder of its repository, its Git folder, and the Git folder that linked worktrees share. The working copies of other worktrees are not among them. It also uses `/tmp` when your temporary folder does not exist.
+
+When `/tmp` does not exist, or lies inside one of these folders too, for example because you open `/` as a repository, your temporary folder is used after all. pi-midnight also cannot tell when your temporary folder is a mount that shows only a part of one of these folders under another path. The same goes when someone can replace one of these folders during the reading, because they can write to the folder above it. Someone who can write there during the reading can then still start a program.
 
 When Pi exits during a reading, pi-midnight ends the Git processes it started and deletes the repository. If Pi is killed with `SIGKILL` or crashes, a folder named `pi-midnight-git-` and six characters can stay in your temporary folder or in `/tmp`. You can delete it.
 
@@ -84,7 +86,7 @@ pi-midnight does not run `git status` in the folder itself instead.
 
 #### What Git gets from your environment
 
-pi-midnight looks for Git only in the absolute entries of `PATH`, and hands only those on to Git. A relative or an empty entry names the folder you open, which must not choose the program. When no absolute entry holds Git, the status line leaves the branch out.
+pi-midnight looks for Git only in the absolute entries of `PATH`, and hands only those on to Git. A relative or an empty entry names the folder you open, which must not choose the program. An absolute entry inside that folder, such as a project's own `bin` folder, does count, as it does in a terminal. The folder can then supply the `git` that pi-midnight starts. `npm run` and `npx` add such an entry. When no absolute entry holds Git, the status line leaves the branch out.
 
 Git starts in `/` and goes to the folder from there. Of your environment it gets only these variables:
 
